@@ -12,7 +12,7 @@ The architecture consists of the following main components:
 - Amazon API Gateway.
 - AWS Lambda.
 - Amazon DynamoDB.
-- Amazon Step Functions.
+- AWS Step Functions.
 - Amazon SNS.
 - Amazon S3.
 - Amazon CloudWatch.
@@ -48,30 +48,38 @@ flowchart TB
     S3["Amazon S3"]
     CW["Amazon CloudWatch"]
 
-    U --> FE
-    FE --> API
-    API --> RH
-    API --> BH
-    API --> AH
-    API --> QH
-    API --> RE
-    API --> RP
+    U -.-> FE
+    FE -.-> API
+    API -.-> RH
+    API -.-> BH
+    API -.-> AH
+    API -.-> QH
+    API -.-> RE
+    API -.-> RP
 
     RH --> RS
     BH --> RS
     BH --> BK
     BH --> BS
 
-    AH --> SF
-    SF --> BK
-    SF --> SNS
+    BH -.->|start approval| SF
+    AH -.->|approve / reject| SF
+    SF -.-> BK
+    SF -.-> BS
+    SF -.-> SNS
+    RE -.-> BK
+    QH -.-> RS
+    QH -.-> S3
+    RP -.-> BK
+    RP -.-> S3
+    RH --> CW
+    BH --> CW
 
-    QH --> S3
-    RP --> S3
-    RH -.-> CW
-    BH -.-> CW
-</mermaid>
+    classDef planned stroke-dasharray: 5 5
+    class FE,API,AH,QH,RE,RP,SF,SNS planned
 ```
+
+Dashed borders and dashed arrows mark planned components and connections. Solid ones reflect what is in the current code or reported as deployed. The `Users` table exists but no current function reads it.
 
 ## 3. Components and Responsibilities
 
@@ -199,6 +207,14 @@ Planned workflow:
 4. The booking status is updated.
 5. SNS sends a notification about the result.
 
+### 4.4 Known Gaps and Open Points
+
+- A rejected or cancelled booking must also delete its `BookingSlots` items, otherwise the time stays blocked.
+- There is no authentication yet. `studentId` is taken from the request body and is not checked against `Users`.
+- The frontend must URL-encode resource IDs such as `LAB#LAB001` (`LAB%23LAB001`), because `#` marks a URL fragment.
+- CORS preflight (`OPTIONS`) must be configured when API Gateway is deployed.
+- If the frontend is hosted on S3, a public HTTPS delivery option such as CloudFront should be decided. It should not reuse public access to the private bucket for QR codes and reports.
+
 ## 5. Deployment Status
 
 | Component | Current Status |
@@ -222,6 +238,6 @@ The system follows a serverless architecture using AWS managed services.
 
 Amazon API Gateway receives frontend requests, AWS Lambda processes application logic, and Amazon DynamoDB stores application data.
 
-Amazon Step Functions and Amazon SNS are planned to support booking approval and notifications. Amazon S3 provides object storage, while Amazon CloudWatch supports monitoring and logging.
+AWS Step Functions and Amazon SNS are planned to support booking approval and notifications. Amazon S3 provides object storage, while Amazon CloudWatch supports monitoring and logging.
 
 This architecture is designed to provide a scalable and maintainable foundation for the Equipment and Laboratory Booking System.
