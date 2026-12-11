@@ -68,9 +68,8 @@ flowchart TB
 
     QH --> S3
     RP --> S3
-    RH -.-> CW
-    BH -.-> CW
-</mermaid>
+    RH --> CW
+    BH --> CW
 ```
 
 ## 3. Components and Responsibilities
