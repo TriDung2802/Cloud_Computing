@@ -1,0 +1,141 @@
+{
+  "Comment": "Booking approval workflow: route APPROVE / REJECT to approval_handler and map its statusCode to the workflow result.",
+  "StartAt": "ValidateInput",
+  "States": {
+    "ValidateInput": {
+      "Type": "Choice",
+      "Comment": "Input: { bookingId, action: APPROVE | REJECT, approverId?, reason? }",
+      "Choices": [
+        {
+          "And": [
+            { "Variable": "$.bookingId", "IsPresent": true },
+            { "Variable": "$.bookingId", "IsString": true },
+            { "Variable": "$.action", "IsPresent": true },
+            { "Variable": "$.action", "StringEquals": "APPROVE" }
+          ],
+          "Next": "ApproveBooking"
+        },
+        {
+          "And": [
+            { "Variable": "$.bookingId", "IsPresent": true },
+            { "Variable": "$.bookingId", "IsString": true },
+            { "Variable": "$.action", "IsPresent": true },
+            { "Variable": "$.action", "StringEquals": "REJECT" }
+          ],
+          "Next": "RejectBooking"
+        }
+      ],
+      "Default": "InvalidInput"
+    },
+
+    "ApproveBooking": {
+      "Type": "Task",
+      "Comment": "Approve branch: set status APPROVED",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "approval_handler",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "statusCode.$": "$.Payload.statusCode",
+        "response.$": "$.Payload"
+      },
+      "ResultPath": "$.approval",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "HandlerError" }
+      ],
+      "Next": "CheckApproveResult"
+    },
+
+    "CheckApproveResult": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.approval.statusCode", "NumericEquals": 200, "Next": "BookingApproved" },
+        { "Variable": "$.approval.statusCode", "NumericEquals": 400, "Next": "InvalidInput" },
+        { "Variable": "$.approval.statusCode", "NumericEquals": 404, "Next": "BookingNotFound" },
+        { "Variable": "$.approval.statusCode", "NumericEquals": 409, "Next": "AlreadyProcessed" }
+      ],
+      "Default": "HandlerError"
+    },
+
+    "RejectBooking": {
+      "Type": "Task",
+      "Comment": "Reject branch: set status REJECTED and release BookingSlots in one transaction",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "approval_handler",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "statusCode.$": "$.Payload.statusCode",
+        "response.$": "$.Payload"
+      },
+      "ResultPath": "$.approval",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "HandlerError" }
+      ],
+      "Next": "CheckRejectResult"
+    },
+
+    "CheckRejectResult": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.approval.statusCode", "NumericEquals": 200, "Next": "BookingRejected" },
+        { "Variable": "$.approval.statusCode", "NumericEquals": 400, "Next": "InvalidInput" },
+        { "Variable": "$.approval.statusCode", "NumericEquals": 404, "Next": "BookingNotFound" },
+        { "Variable": "$.approval.statusCode", "NumericEquals": 409, "Next": "AlreadyProcessed" }
+      ],
+      "Default": "HandlerError"
+    },
+
+    "BookingApproved": { "Type": "Succeed" },
+    "BookingRejected": { "Type": "Succeed" },
+
+    "InvalidInput": {
+      "Type": "Fail",
+      "Error": "InvalidInput",
+      "Cause": "bookingId is required and action must be APPROVE or REJECT"
+    },
+    "BookingNotFound": {
+      "Type": "Fail",
+      "Error": "BookingNotFound",
+      "Cause": "No booking exists with the given bookingId"
+    },
+    "AlreadyProcessed": {
+      "Type": "Fail",
+      "Error": "AlreadyProcessed",
+      "Cause": "Booking is no longer PENDING (already approved or rejected), or a slot conflict was detected"
+    },
+    "HandlerError": {
+      "Type": "Fail",
+      "Error": "HandlerError",
+      "Cause": "approval_handler failed or returned an unexpected status code"
+    }
+  }
+}
