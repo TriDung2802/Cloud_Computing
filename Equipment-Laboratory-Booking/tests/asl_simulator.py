@@ -4,6 +4,8 @@ tinh nang ma step-functions/approval-workflow.json dang dung:
   - Choice: And, IsPresent, IsString, StringEquals, NumericEquals, Default
   - Task arn:aws:states:::lambda:invoke voi Parameters (Payload.$ = "$"), ResultSelector,
     ResultPath, Catch States.ALL
+  - Task arn:aws:states:::sns:publish (goi ham gia "sns:publish" do test truyen vao)
+  - Intrinsic States.Format('...{}...', $.path, ...)
   - Succeed, Fail
 JSONPath chi ho tro dang "$" va "$.a.b".
 
@@ -40,11 +42,40 @@ def set_path(data, path, value):
     return result
 
 
+def _states_format(expr, data):
+    """Ho tro States.Format('template', $.a, $.b) - du cho approval-workflow.json."""
+    body = expr[len("States.Format("):-1]
+    if not body.startswith("'"):
+        raise ValueError(f"Unsupported intrinsic {expr}")
+    # tim dau ' dong chuoi template (bo qua \' da escape)
+    i = 1
+    while True:
+        j = body.index("'", i)
+        if body[j - 1] != "\\":
+            break
+        i = j + 1
+    template = body[1:j].replace("\\'", "'")
+    args = [a.strip() for a in body[j + 1:].split(",") if a.strip()]
+    values = []
+    for path in args:
+        value = get_path(data, path)
+        if value is _MISSING:
+            raise RuntimeError(f"States.Runtime: path {path} not found")
+        values.append(str(value))
+    if template.count("{}") != len(values):
+        raise RuntimeError("States.IntrinsicFailure: argument count mismatch")
+    for value in values:
+        template = template.replace("{}", value, 1)
+    return template
+
+
 def resolve(template, data):
     """Xu ly cac key ket thuc bang '.$' trong Parameters / ResultSelector."""
     out = {}
     for key, value in template.items():
-        if key.endswith(".$"):
+        if key.endswith(".$") and value.startswith("States.Format("):
+            out[key[:-2]] = _states_format(value, data)
+        elif key.endswith(".$"):
             resolved = get_path(data, value)
             if resolved is _MISSING:
                 raise RuntimeError(f"States.Runtime: path {value} not found")
@@ -76,7 +107,8 @@ def eval_rule(rule, data):
 
 
 def run(definition, input_data, lambdas, max_steps=50):
-    """Chay state machine. lambdas: {"approval_handler": callable(payload) -> dict}.
+    """Chay state machine. lambdas: {"approval_handler": callable(payload) -> dict,
+    "sns:publish": callable(params) -> dict (tuy chon)}.
     Tra ve dict: {"status": "SUCCEEDED"|"FAILED", "state": ten state cuoi, "path": [...],
                   "output": ..., "error": ...}"""
     data = copy.deepcopy(input_data)
@@ -99,12 +131,16 @@ def run(definition, input_data, lambdas, max_steps=50):
             continue
 
         if kind == "Task":
-            if state["Resource"] != "arn:aws:states:::lambda:invoke":
-                raise ValueError(f"Unsupported resource {state['Resource']}")
-            params = resolve(state["Parameters"], data)
+            resource = state["Resource"]
+            if resource not in ("arn:aws:states:::lambda:invoke", "arn:aws:states:::sns:publish"):
+                raise ValueError(f"Unsupported resource {resource}")
             try:
-                payload = lambdas[params["FunctionName"]](copy.deepcopy(params["Payload"]))
-                result = {"Payload": payload, "StatusCode": 200}
+                params = resolve(state["Parameters"], data)
+                if resource == "arn:aws:states:::sns:publish":
+                    result = lambdas["sns:publish"](copy.deepcopy(params))
+                else:
+                    payload = lambdas[params["FunctionName"]](copy.deepcopy(params["Payload"]))
+                    result = {"Payload": payload, "StatusCode": 200}
                 if "ResultSelector" in state:
                     result = resolve(state["ResultSelector"], result)
                 data = set_path(data, state.get("ResultPath", "$"), result)

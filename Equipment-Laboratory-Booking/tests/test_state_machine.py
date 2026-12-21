@@ -46,6 +46,21 @@ def test_definition_structure(definition):
     assert not unreachable, f"Unreachable states: {unreachable}"
 
 
+def test_notify_states_publish_to_sns(definition):
+    states = definition["States"]
+    expected = {"NotifyApproved": ("Booking Approved", "BookingApproved"),
+                "NotifyRejected": ("Booking Rejected", "BookingRejected")}
+    for name, (subject, nxt) in expected.items():
+        state = states[name]
+        assert state["Resource"] == "arn:aws:states:::sns:publish"
+        assert state["Parameters"]["TopicArn"].endswith(":BookingNotifications")
+        assert state["Parameters"]["Subject"] == subject
+        assert state["Next"] == nxt
+        assert state["Catch"][0]["Next"] == "NotificationFailed"
+    assert states["CheckApproveResult"]["Choices"][0]["Next"] == "NotifyApproved"
+    assert states["CheckRejectResult"]["Choices"][0]["Next"] == "NotifyRejected"
+
+
 def test_both_branches_invoke_approval_handler(definition):
     for name in ("ApproveBooking", "RejectBooking"):
         state = definition["States"][name]
@@ -54,40 +69,82 @@ def test_both_branches_invoke_approval_handler(definition):
 
 
 # ---------------------------------------------------------------- Chay thu voi handler that (moto)
-def execute(definition, approval, workflow_input):
+class FakeSNS:
+    """Ghi lai cac email ma state machine publish."""
+
+    def __init__(self, fail=False):
+        self.messages = []
+        self.fail = fail
+
+    def __call__(self, params):
+        if self.fail:
+            raise RuntimeError("SNS.AuthorizationErrorException")
+        self.messages.append(params)
+        return {"MessageId": f"msg-{len(self.messages)}"}
+
+
+def execute(definition, approval, workflow_input, sns=None):
+    sns = sns if sns is not None else FakeSNS()
     return run(definition, workflow_input,
-               {"approval_handler": lambda payload: approval.lambda_handler(payload, None)})
+               {"approval_handler": lambda payload: approval.lambda_handler(payload, None),
+                "sns:publish": sns})
 
 
 def test_approve_branch_success(definition, aws, approval):
     aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
-    result = execute(definition, approval, {"bookingId": B1, "action": "APPROVE", "approverId": "L01"})
+    sns = FakeSNS()
+    result = execute(definition, approval, {"bookingId": B1, "action": "APPROVE", "approverId": "L01"}, sns)
     assert result["status"] == "SUCCEEDED"
     assert result["state"] == "BookingApproved"
-    assert result["path"] == ["ValidateInput", "ApproveBooking", "CheckApproveResult", "BookingApproved"]
+    assert result["path"] == ["ValidateInput", "ApproveBooking", "CheckApproveResult",
+                              "NotifyApproved", "BookingApproved"]
     assert aws.get_booking(B1)["status"] == "APPROVED"
+    # Email duyet: dung subject, co bookingId, resource, khung gio va nguoi dat
+    assert len(sns.messages) == 1
+    email = sns.messages[0]
+    assert email["Subject"] == "Booking Approved"
+    for text in (B1, "LAB#LAB001", B1_START, B1_END, "S1", "APPROVED"):
+        assert text in email["Message"]
 
 
 def test_reject_branch_success(definition, aws, approval):
     aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
-    result = execute(definition, approval, {"bookingId": B1, "action": "REJECT", "reason": "Trung lich"})
+    sns = FakeSNS()
+    result = execute(definition, approval, {"bookingId": B1, "action": "REJECT", "reason": "Trung lich"}, sns)
     assert result["status"] == "SUCCEEDED"
     assert result["state"] == "BookingRejected"
+    assert result["path"][-2:] == ["NotifyRejected", "BookingRejected"]
     assert aws.get_booking(B1)["status"] == "REJECTED"
     assert [aws.slot_owner(s) for s in B1_SLOTS] == [None, None]
+    assert len(sns.messages) == 1
+    assert sns.messages[0]["Subject"] == "Booking Rejected"
+    assert "REJECTED" in sns.messages[0]["Message"]
+    assert "released" in sns.messages[0]["Message"]
 
 
 def test_already_processed_fails(definition, aws, approval):
     aws.booking(B1, B1_START, B1_END, status="APPROVED", slots=B1_SLOTS)
-    result = execute(definition, approval, {"bookingId": B1, "action": "REJECT"})
+    sns = FakeSNS()
+    result = execute(definition, approval, {"bookingId": B1, "action": "REJECT"}, sns)
     assert result["status"] == "FAILED"
     assert result["error"] == "AlreadyProcessed"
+    assert sns.messages == []  # khong gui email khi khong co gi thay doi
 
 
 def test_not_found_fails(definition, aws, approval):
-    result = execute(definition, approval, {"bookingId": "no-such-id", "action": "APPROVE"})
+    sns = FakeSNS()
+    result = execute(definition, approval, {"bookingId": "no-such-id", "action": "APPROVE"}, sns)
     assert result["status"] == "FAILED"
     assert result["error"] == "BookingNotFound"
+    assert sns.messages == []
+
+
+def test_sns_failure_keeps_decision_and_fails_visibly(definition, aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+    result = execute(definition, approval, {"bookingId": B1, "action": "APPROVE"}, FakeSNS(fail=True))
+    assert result["status"] == "FAILED"
+    assert result["error"] == "NotificationFailed"
+    assert aws.get_booking(B1)["status"] == "APPROVED"  # quyet dinh van duoc luu
 
 
 @pytest.mark.parametrize("workflow_input", [
