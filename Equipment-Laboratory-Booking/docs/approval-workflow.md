@@ -1,6 +1,6 @@
 # Approval Workflow – approval_handler và AWS Step Functions
 
-> Phạm vi Week 2: Lambda `approval_handler` (duyệt / từ chối booking) và state machine `approval-workflow` gọi Lambda này. Thông báo SNS và bước chờ người duyệt (`.waitForTaskToken`) chưa làm trong tuần này (xem mục 7).
+> Phạm vi: Lambda `approval_handler` (duyệt / từ chối booking, Week 2) và state machine `approval-workflow` (triển khai trên AWS với tên `EquipmentBookingApproval`). Week 3 bổ sung gửi email qua SNS topic `BookingNotifications` khi booking được APPROVED hoặc REJECTED. Bước chờ người duyệt (`.waitForTaskToken`) chưa làm (xem mục 7).
 
 ## 1. Các file
 
@@ -72,7 +72,7 @@ Bước 3 đọc trạng thái trước để trả lỗi rõ ràng. Tuy vậy, 
 | `decidedBy` | String | `approverId` nếu có |
 | `decisionReason` | String | Lý do nếu có |
 
-## 3. State machine `approval-workflow`
+## 3. State machine `approval-workflow` (`EquipmentBookingApproval`)
 
 ```mermaid
 flowchart TD
@@ -82,8 +82,11 @@ flowchart TD
     V -->|input sai| F1([InvalidInput - Fail])
     A --> CA{CheckApproveResult}
     R --> CR{CheckRejectResult}
-    CA -->|200| OK1([BookingApproved - Succeed])
-    CR -->|200| OK2([BookingRejected - Succeed])
+    CA -->|200| N1[NotifyApproved<br/>SNS Publish]
+    CR -->|200| N2[NotifyRejected<br/>SNS Publish]
+    N1 --> OK1([BookingApproved - Succeed])
+    N2 --> OK2([BookingRejected - Succeed])
+    N1 & N2 -.->|SNS lỗi| F5([NotificationFailed - Fail])
     CA & CR -->|400| F1
     CA & CR -->|404| F2([BookingNotFound - Fail])
     CA & CR -->|409| F3([AlreadyProcessed - Fail])
@@ -97,7 +100,22 @@ flowchart TD
   - `Retry`: thử lại 3 lần (2s, 4s, 8s) khi gặp lỗi dịch vụ Lambda hoặc bị throttling.
   - `Catch States.ALL` chuyển sang `HandlerError`.
 - **CheckApproveResult / CheckRejectResult (Choice):** chuyển `statusCode` thành trạng thái kết thúc. Mỗi kết quả có một state riêng, nên trên tab *Graph view* của console nhìn là biết ngay execution kết thúc theo nhánh nào.
+- **NotifyApproved / NotifyRejected (Task, Week 3):** khi `statusCode = 200`, gọi `arn:aws:states:::sns:publish` để gửi email qua topic `BookingNotifications`. Chỉ gửi email khi trạng thái booking thật sự thay đổi; các nhánh 400 / 404 / 409 không gửi gì.
+  - `Retry`: thử lại 2 lần (2s, 4s) khi publish lỗi.
+  - `Catch States.ALL` chuyển sang `NotificationFailed`. Quyết định duyệt/từ chối đã được lưu trong DynamoDB trước đó và **không bị hoàn tác**; execution báo Failed để người vận hành thấy là email chưa được gửi.
 - Loại workflow: **Standard**. Bước chờ người duyệt thêm vào sau có thể kéo dài nhiều giờ, mà Express chỉ chạy tối đa 5 phút.
+
+### 3.1 Nội dung email (Week 3)
+
+| Kết quả | Subject | Message |
+|---|---|---|
+| APPROVED | `Booking Approved` | `Booking <bookingId> for resource <resourceId> (<startTime> to <endTime> UTC), requested by student <studentId>, has been APPROVED.` |
+| REJECTED | `Booking Rejected` | `Booking <bookingId> for resource <resourceId> (<startTime> to <endTime> UTC), requested by student <studentId>, has been REJECTED and its time slots have been released.` |
+
+- Subject giữ đúng như mô tả trong `infrastructure/week2/sns/README.md`.
+- Message được ghép bằng intrinsic function `States.Format` từ `$.approval.response.booking` mà `approval_handler` trả về, nên không cần thêm Lambda để soạn email.
+- Thời gian trong email là giờ UTC, giống dữ liệu lưu trong DynamoDB (08:00 giờ Việt Nam = `01:00:00Z`).
+- Topic hiện gửi tới mailbox đã đăng ký (subscription email), chưa gửi riêng tới email của từng sinh viên.
 
 ## 4. Triển khai trên AWS Console
 
@@ -130,9 +148,10 @@ flowchart TD
 
 ### 4.2 State machine
 1. Vào Step Functions → **Create state machine**. Chọn **Blank**, sau đó chuyển sang tab **Code** và dán nội dung `step-functions/approval-workflow.json`.
-2. Loại: **Standard**. Tên: `approval-workflow`.
-3. Execution role: chọn **LabRole** nếu dùng Learner Lab. Nếu không, để console tự tạo role, rồi kiểm tra role đó có `lambda:InvokeFunction` trên `approval_handler`.
-4. Nếu Lambda nằm ở tài khoản hoặc region khác, đổi `FunctionName` thành ARN đầy đủ.
+2. Loại: **Standard**. Ngôn ngữ truy vấn: **JSONPath**. Tên trên tài khoản nhóm: `EquipmentBookingApproval`. Nếu state machine này đã có, chọn **Edit → Code**, dán đè định nghĩa mới rồi **Save**.
+3. Execution role: chọn **LabRole** nếu dùng Learner Lab. Nếu không, role cần `lambda:InvokeFunction` trên `approval_handler` và `sns:Publish` trên topic `BookingNotifications`.
+4. `TopicArn` trong file JSON đang là topic của nhóm: `arn:aws:sns:us-east-1:246633795401:BookingNotifications`. Khi deploy ở tài khoản khác (ví dụ Learner Lab riêng), tạo topic cùng tên rồi đổi số tài khoản trong 2 state `NotifyApproved` và `NotifyRejected`.
+5. Nếu Lambda nằm ở tài khoản hoặc region khác, đổi `FunctionName` thành ARN đầy đủ.
 
 ### 4.3 Chạy thử trên console
 1. Tạo một booking bằng `booking_handler` (Test event như tuần 1) và copy `bookingId` trong kết quả.
@@ -141,7 +160,9 @@ flowchart TD
    { "bookingId": "<bookingId>", "action": "REJECT", "approverId": "L01", "reason": "Test" }
    ```
 3. Trong **Graph view**, kết quả đúng là kết thúc ở `BookingRejected`. Sau đó vào DynamoDB kiểm tra: booking có `status = REJECTED`, các item tương ứng trong `BookingSlots` đã bị xoá.
-4. Chạy lại đúng input đó lần nữa: execution phải kết thúc ở `AlreadyProcessed` (Failed).
+4. Chạy lại đúng input đó lần nữa: execution phải kết thúc ở `AlreadyProcessed` (Failed), và **không** có email mới.
+5. Kiểm tra hộp thư đã đăng ký topic: phải có email subject `Booking Rejected` (bước 2). Lặp lại với một booking mới và `"action": "APPROVE"`: phải có email `Booking Approved`.
+6. Trong Graph view, đường đi đúng là `... → CheckRejectResult → NotifyRejected → BookingRejected` (hoặc `NotifyApproved → BookingApproved`). Bấm vào state Notify, tab **Output** có `MessageId` do SNS trả về.
 
 ## 5. Kiểm thử trên máy (moto)
 
@@ -152,7 +173,7 @@ pip install -r requirements-dev.txt
 python -m pytest tests -v
 ```
 
-Các test chạy trên DynamoDB giả lập bằng moto, không gọi tới tài khoản AWS. `test_state_machine.py` dùng `tests/asl_simulator.py`, một bộ chạy ASL tối giản chỉ hỗ trợ đúng các state đang dùng, để kiểm tra logic rẽ nhánh. Bộ này không thay thế được việc chạy trên Step Functions thật (mục 4.3) hoặc trên AWS Step Functions Local.
+Các test chạy trên DynamoDB giả lập bằng moto, không gọi tới tài khoản AWS. `test_state_machine.py` dùng `tests/asl_simulator.py`, một bộ chạy ASL tối giản chỉ hỗ trợ đúng các state và intrinsic function đang dùng (kể cả `sns:publish` và `States.Format`), để kiểm tra logic rẽ nhánh. SNS được thay bằng một hàm giả ghi lại các email đã publish. Bộ này không thay thế được việc chạy trên Step Functions thật (mục 4.3) hoặc trên AWS Step Functions Local.
 
 | Nhóm | Trường hợp | Kết quả mong đợi |
 |---|---|---|
@@ -169,10 +190,12 @@ Các test chạy trên DynamoDB giả lập bằng moto, không gọi tới tài
 | Input | Thiếu hoặc sai `bookingId` / `action` / `approverId` / `reason` | 400 |
 | API Gateway | Body JSON và `pathParameters.id` | 200, đúng dạng proxy |
 | API Gateway | Body không phải JSON | 400 |
-| Step Functions | Nhánh APPROVE | `BookingApproved` |
-| Step Functions | Nhánh REJECT | `BookingRejected`, slot đã được xoá |
-| Step Functions | Booking đã xử lý | `AlreadyProcessed` |
-| Step Functions | Booking không tồn tại | `BookingNotFound` |
+| Step Functions | Nhánh APPROVE | `NotifyApproved → BookingApproved`, 1 email `Booking Approved` có đủ bookingId, resource, khung giờ, studentId |
+| Step Functions | Nhánh REJECT | `NotifyRejected → BookingRejected`, slot đã được xoá, 1 email `Booking Rejected` |
+| Step Functions | Booking đã xử lý | `AlreadyProcessed`, không gửi email |
+| Step Functions | Booking không tồn tại | `BookingNotFound`, không gửi email |
+| Step Functions | SNS publish lỗi | `NotificationFailed`; booking vẫn giữ trạng thái đã duyệt |
+| Step Functions | Cấu trúc | 2 state Notify publish đúng topic, đúng subject, Catch về `NotificationFailed` |
 | Step Functions | Input sai | `InvalidInput`, không gọi Lambda |
 | Step Functions | Lambda lỗi hoặc trả 500 | `HandlerError` |
 
@@ -182,18 +205,18 @@ Các test chạy trên DynamoDB giả lập bằng moto, không gọi tới tài
 - Mới có duyệt và từ chối. Huỷ booking (cancel) do người đặt thực hiện chưa có. Khi làm, có thể dùng lại `reject_booking` với trạng thái `CANCELLED`.
 - Slot được tính lại từ `startTime`/`endTime`. Nếu sau này đổi cách chia slot ở `booking_handler` thì phải sửa ở cả hai nơi.
 - `booking_handler` chưa tự khởi chạy state machine. Hiện tại execution được bắt đầu thủ công trên console.
+- Email được gửi tới mailbox đã đăng ký topic, chưa gửi riêng tới email của từng sinh viên (bảng `Users` chưa được đọc). Muốn gửi riêng cần SNS filter policy hoặc Amazon SES.
+- Nếu SNS lỗi, booking vẫn đã đổi trạng thái nhưng email không được gửi; execution kết thúc ở `NotificationFailed` để dễ phát hiện, chưa có cơ chế gửi lại tự động.
 
 ## 7. Hướng mở rộng (tuần sau)
 
 1. `booking_handler` gọi `StartExecution` sau khi tạo booking thành công.
 2. Thêm state `.waitForTaskToken`: gửi task token cho người duyệt qua SNS, rồi `approval_handler` (gọi qua API Gateway) dùng `SendTaskSuccess` với kết quả APPROVE/REJECT để workflow chạy tiếp.
-3. Thêm state `arn:aws:states:::sns:publish` sau `BookingApproved` và `BookingRejected` để báo kết quả cho người đặt.
+3. ~~Thêm state `arn:aws:states:::sns:publish` để báo kết quả~~: đã làm ở Week 3 (`NotifyApproved`, `NotifyRejected`).
 
 ## 8. Git
 
-```bash
-git checkout -b feature/week2-approval-workflow
-git add backend/approval_handler step-functions docs/approval-workflow.md tests requirements-dev.txt
-git commit -m "Add approval_handler Lambda, approval Step Functions workflow and tests"
-git push -u origin feature/week2-approval-workflow
-```
+| Tuần | Branch | Nội dung |
+|---|---|---|
+| Week 2 | `feature/week2-approval-workflow` | `approval_handler`, state machine, test, tài liệu, ảnh minh chứng `docs/evidence/week-02/` |
+| Week 3 | `feature/week3-sns-workflow` | Tích hợp SNS vào state machine, cập nhật test và tài liệu, kế hoạch kiểm thử toàn hệ thống, ảnh minh chứng `docs/evidence/week-03/` |
