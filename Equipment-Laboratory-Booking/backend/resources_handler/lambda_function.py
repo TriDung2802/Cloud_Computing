@@ -2,6 +2,7 @@ import json
 import os
 import boto3
 from decimal import Decimal
+from urllib.parse import unquote
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table(os.environ["RESOURCES_TABLE"])
 
@@ -31,10 +32,12 @@ def response(status_code,body):
     }
 
 def lambda_handler(event,context):
+    print("API EVENT:", json.dumps(event))
     try:
         path_parameters = event.get("pathParameters") or {}
         resource_id = path_parameters.get("id")
-
+        if resource_id:
+            resource_id = unquote(resource_id)
         if resource_id:
             result = table.get_item(
                 Key={"resourceId":resource_id}
