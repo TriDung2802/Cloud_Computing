@@ -1,0 +1,114 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Equipment & Laboratory Booking</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header class="header">
+        <div class="container header-content">
+            <div class="brand">
+                <div class="brand-icon">EL</div>
+                <div>
+                    <h1>Equipment & Laboratory Booking</h1>
+                    <p>Hệ thống quản lý đặt lịch thiết bị và phòng thí nghiệm</p>
+                </div>
+            </div>
+            <span class="system-status">Hệ thống đặt lịch</span>
+        </div>
+    </header>
+
+    <main class="container">
+        <section class="welcome">
+            <h2>Danh sách tài nguyên</h2>
+            <p>Tra cứu thiết bị và phòng thí nghiệm trước khi đăng ký sử dụng.</p>
+        </section>
+
+        <section class="section">
+            <div class="section-heading">
+                <div>
+                    <h3>Tài nguyên hiện có</h3>
+                    <p>Danh sách được tải từ hệ thống.</p>
+                </div>
+                <button id="refreshBtn" class="btn btn-secondary">
+                    Làm mới
+                </button>
+            </div>
+
+            <div id="resourceList" class="resource-grid">
+                <p class="loading">Đang tải danh sách tài nguyên...</p>
+            </div>
+            <p id="resourceMessage" class="message"></p>
+        </section>
+
+        <section class="section detail-section">
+            <h3>Chi tiết tài nguyên</h3>
+            <div id="resourceDetail">
+                <p class="empty-state">Chọn một tài nguyên để xem thông tin.</p>
+            </div>
+        </section>
+
+        <section class="section booking-section">
+            <h3>Đăng ký đặt lịch</h3>
+            <p class="section-description">
+                Điền thông tin để gửi yêu cầu đặt lịch sử dụng tài nguyên.
+            </p>
+
+            <form id="bookingForm">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="studentId">Mã sinh viên</label>
+                        <input
+                            type="text"
+                            id="studentId"
+                            placeholder="Ví dụ: SV_TEST_001"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="resourceId">Mã tài nguyên</label>
+                        <input
+                            type="text"
+                            id="resourceId"
+                            placeholder="Chọn tài nguyên phía trên"
+                            required
+                            readonly
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="resourceType">Loại tài nguyên</label>
+                        <input
+                            type="text"
+                            id="resourceType"
+                            readonly
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="startTime">Thời gian bắt đầu</label>
+                        <input type="datetime-local" id="startTime" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="endTime">Thời gian kết thúc</label>
+                        <input type="datetime-local" id="endTime" required>
+                    </div>
+                </div>
+
+                <button type="submit" id="submitBooking" class="btn btn-primary">
+                    Gửi yêu cầu đặt lịch
+                </button>
+            </form>
+
+            <div id="bookingMessage" class="message"></div>
+        </section>
+    </main>
+    <script src="js/app.js"></script>
+</body>
+</html>

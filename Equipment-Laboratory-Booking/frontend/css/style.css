@@ -1,0 +1,267 @@
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, Helvetica, sans-serif;
+    background: #f4f6fa;
+    color: #243047;
+    line-height: 1.6;
+}
+
+.container {
+    width: min(1100px, 92%);
+    margin: 0 auto;
+}
+
+.header {
+    background: #173b67;
+    color: white;
+    padding: 20px 0;
+}
+
+.header-content {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.brand-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #173b67;
+    display: grid;
+    place-items: center;
+    font-weight: bold;
+    font-size: 20px;
+}
+
+.brand h1 {
+    font-size: 21px;
+}
+
+.brand p {
+    font-size: 13px;
+    color: #d6e4f4;
+}
+
+.system-status {
+    background: #285783;
+    padding: 7px 13px;
+    border-radius: 20px;
+    font-size: 13px;
+}
+
+.welcome {
+    padding: 35px 0 20px;
+}
+
+.welcome h2 {
+    font-size: 26px;
+    margin-bottom: 5px;
+}
+
+.welcome p,
+.section-description,
+.section-heading p {
+    color: #718096;
+    font-size: 14px;
+}
+
+.section {
+    background: white;
+    border-radius: 12px;
+    padding: 25px;
+    margin-bottom: 25px;
+    box-shadow: 0 2px 12px rgba(20, 40, 70, 0.05);
+}
+
+.section h3 {
+    font-size: 19px;
+    margin-bottom: 15px;
+}
+
+.section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.resource-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 16px;
+}
+
+.resource-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 18px;
+    transition: 0.2s;
+}
+
+.resource-card:hover {
+    border-color: #3977b9;
+    transform: translateY(-2px);
+}
+
+.resource-card h4 {
+    color: #173b67;
+    font-size: 16px;
+    margin-bottom: 8px;
+}
+
+.resource-card p {
+    font-size: 13px;
+    color: #64748b;
+    margin-bottom: 5px;
+    overflow-wrap: anywhere;
+}
+
+.resource-card button {
+    margin-top: 12px;
+    width: 100%;
+}
+
+.btn {
+    border: none;
+    border-radius: 7px;
+    padding: 10px 16px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.btn-primary {
+    background: #2465a5;
+    color: white;
+}
+
+.btn-primary:hover {
+    background: #194d82;
+}
+
+.btn-secondary {
+    background: #e8eef6;
+    color: #24466d;
+}
+
+.btn-secondary:hover {
+    background: #d9e4f1;
+}
+
+.detail-section {
+    min-height: 120px;
+}
+
+.detail-card {
+    background: #f7f9fc;
+    border-radius: 8px;
+    padding: 18px;
+}
+
+.detail-card p {
+    margin: 7px 0;
+    overflow-wrap: anywhere;
+}
+
+.empty-state,
+.loading {
+    color: #8491a3;
+    font-size: 14px;
+}
+
+.booking-section .section-description {
+    margin-top: -8px;
+    margin-bottom: 20px;
+}
+
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 22px;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.form-group label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.form-group input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #d6deea;
+    border-radius: 7px;
+    font-size: 14px;
+}
+
+.form-group input:focus {
+    outline: none;
+    border-color: #3977b9;
+    box-shadow: 0 0 0 2px rgba(57, 119, 185, 0.12);
+}
+
+.form-group input[readonly] {
+    background: #f1f4f8;
+}
+
+.message {
+    margin-top: 15px;
+    font-size: 14px;
+}
+
+.message.success {
+    color: #16804a;
+}
+
+.message.error {
+    color: #c0392b;
+}
+
+footer {
+    text-align: center;
+    padding: 25px;
+    color: #8491a3;
+    font-size: 13px;
+}
+
+@media (max-width: 650px) {
+    .header-content {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .brand h1 {
+        font-size: 17px;
+    }
+
+    .form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
