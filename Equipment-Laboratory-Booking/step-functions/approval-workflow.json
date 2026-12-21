@@ -1,5 +1,5 @@
 {
-  "Comment": "Booking approval workflow: route APPROVE / REJECT to approval_handler and map its statusCode to the workflow result.",
+  "Comment": "Booking approval workflow (EquipmentBookingApproval): route APPROVE / REJECT to approval_handler, map its statusCode to the workflow result and send an SNS email for APPROVED / REJECTED bookings.",
   "StartAt": "ValidateInput",
   "States": {
     "ValidateInput": {
@@ -8,26 +8,49 @@
       "Choices": [
         {
           "And": [
-            { "Variable": "$.bookingId", "IsPresent": true },
-            { "Variable": "$.bookingId", "IsString": true },
-            { "Variable": "$.action", "IsPresent": true },
-            { "Variable": "$.action", "StringEquals": "APPROVE" }
+            {
+              "Variable": "$.bookingId",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.bookingId",
+              "IsString": true
+            },
+            {
+              "Variable": "$.action",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.action",
+              "StringEquals": "APPROVE"
+            }
           ],
           "Next": "ApproveBooking"
         },
         {
           "And": [
-            { "Variable": "$.bookingId", "IsPresent": true },
-            { "Variable": "$.bookingId", "IsString": true },
-            { "Variable": "$.action", "IsPresent": true },
-            { "Variable": "$.action", "StringEquals": "REJECT" }
+            {
+              "Variable": "$.bookingId",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.bookingId",
+              "IsString": true
+            },
+            {
+              "Variable": "$.action",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.action",
+              "StringEquals": "REJECT"
+            }
           ],
           "Next": "RejectBooking"
         }
       ],
       "Default": "InvalidInput"
     },
-
     "ApproveBooking": {
       "Type": "Task",
       "Comment": "Approve branch: set status APPROVED",
@@ -55,22 +78,42 @@
         }
       ],
       "Catch": [
-        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "HandlerError" }
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "HandlerError"
+        }
       ],
       "Next": "CheckApproveResult"
     },
-
     "CheckApproveResult": {
       "Type": "Choice",
       "Choices": [
-        { "Variable": "$.approval.statusCode", "NumericEquals": 200, "Next": "BookingApproved" },
-        { "Variable": "$.approval.statusCode", "NumericEquals": 400, "Next": "InvalidInput" },
-        { "Variable": "$.approval.statusCode", "NumericEquals": 404, "Next": "BookingNotFound" },
-        { "Variable": "$.approval.statusCode", "NumericEquals": 409, "Next": "AlreadyProcessed" }
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 200,
+          "Next": "NotifyApproved"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 400,
+          "Next": "InvalidInput"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 404,
+          "Next": "BookingNotFound"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 409,
+          "Next": "AlreadyProcessed"
+        }
       ],
       "Default": "HandlerError"
     },
-
     "RejectBooking": {
       "Type": "Task",
       "Comment": "Reject branch: set status REJECTED and release BookingSlots in one transaction",
@@ -98,25 +141,110 @@
         }
       ],
       "Catch": [
-        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "HandlerError" }
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "HandlerError"
+        }
       ],
       "Next": "CheckRejectResult"
     },
-
     "CheckRejectResult": {
       "Type": "Choice",
       "Choices": [
-        { "Variable": "$.approval.statusCode", "NumericEquals": 200, "Next": "BookingRejected" },
-        { "Variable": "$.approval.statusCode", "NumericEquals": 400, "Next": "InvalidInput" },
-        { "Variable": "$.approval.statusCode", "NumericEquals": 404, "Next": "BookingNotFound" },
-        { "Variable": "$.approval.statusCode", "NumericEquals": 409, "Next": "AlreadyProcessed" }
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 200,
+          "Next": "NotifyRejected"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 400,
+          "Next": "InvalidInput"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 404,
+          "Next": "BookingNotFound"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 409,
+          "Next": "AlreadyProcessed"
+        }
       ],
       "Default": "HandlerError"
     },
-
-    "BookingApproved": { "Type": "Succeed" },
-    "BookingRejected": { "Type": "Succeed" },
-
+    "NotifyApproved": {
+      "Type": "Task",
+      "Comment": "Send the 'Booking Approved' email through SNS topic BookingNotifications",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:us-east-1:246633795401:BookingNotifications",
+        "Subject": "Booking Approved",
+        "Message.$": "States.Format('Booking {} for resource {} ({} to {} UTC), requested by student {}, has been APPROVED.', $.approval.response.booking.bookingId, $.approval.response.booking.resourceId, $.approval.response.booking.startTime, $.approval.response.booking.endTime, $.approval.response.booking.studentId)"
+      },
+      "ResultPath": "$.notification",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.TaskFailed"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.notificationError",
+          "Next": "NotificationFailed"
+        }
+      ],
+      "Next": "BookingApproved"
+    },
+    "BookingApproved": {
+      "Type": "Succeed"
+    },
+    "NotifyRejected": {
+      "Type": "Task",
+      "Comment": "Send the 'Booking Rejected' email through SNS topic BookingNotifications",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:us-east-1:246633795401:BookingNotifications",
+        "Subject": "Booking Rejected",
+        "Message.$": "States.Format('Booking {} for resource {} ({} to {} UTC), requested by student {}, has been REJECTED and its time slots have been released.', $.approval.response.booking.bookingId, $.approval.response.booking.resourceId, $.approval.response.booking.startTime, $.approval.response.booking.endTime, $.approval.response.booking.studentId)"
+      },
+      "ResultPath": "$.notification",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.TaskFailed"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.notificationError",
+          "Next": "NotificationFailed"
+        }
+      ],
+      "Next": "BookingRejected"
+    },
+    "BookingRejected": {
+      "Type": "Succeed"
+    },
     "InvalidInput": {
       "Type": "Fail",
       "Error": "InvalidInput",
@@ -136,6 +264,11 @@
       "Type": "Fail",
       "Error": "HandlerError",
       "Cause": "approval_handler failed or returned an unexpected status code"
+    },
+    "NotificationFailed": {
+      "Type": "Fail",
+      "Error": "NotificationFailed",
+      "Cause": "The booking decision was saved in DynamoDB, but the SNS email notification could not be sent"
     }
   }
 }
