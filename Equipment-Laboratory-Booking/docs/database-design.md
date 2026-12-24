@@ -137,3 +137,31 @@ These relationships are maintained through identifiers such as `userId`, `resour
 | BookingSlots | resourceId | slotStart | Time slot management |
 
 Amazon DynamoDB provides flexible, scalable storage for the booking system. The BookingSlots table and DynamoDB transactions help prevent multiple users from reserving the same resource during overlapping time slots.
+
+## 8. Notes Based on the Current Code
+
+### 8.1 Index usage
+- `StudentIndex` answers "show my bookings, newest first" (query by `studentId`, `ScanIndexForward=False`).
+- `StatusIndex` answers "show PENDING bookings by start time", which suits the approval screen.
+- GSI reads are eventually consistent, so a new booking may appear after a short delay.
+- Neither current Lambda queries these indexes yet.
+
+### 8.2 Attributes
+- `booking_handler` writes `bookingId`, `studentId`, `resourceId`, `resourceType`, `startTime`, `endTime`, `status` (`PENDING`) and `createdAt`.
+- `returnDeadline` is not written yet.
+- `studentId` is intended to match `Users.userId`, but the code does not verify this.
+- Times are stored as UTC strings (`YYYY-MM-DDTHH:MM:SSZ`), so string order equals time order.
+
+### 8.3 How double booking is prevented
+1. The booking period is split into one-hour slots.
+2. One transaction puts the booking and one `BookingSlots` item per slot.
+3. Each slot put has the condition `attribute_not_exists(resourceId)`. The condition is evaluated against the item with the same full key (`resourceId` + `slotStart`), so it means "this slot of this resource is not taken".
+4. If any condition fails, nothing is written, including the booking.
+
+For example, after 08:00-10:00 is booked, a request for 09:00-11:00 fails on the 09:00 slot, while 10:00-11:00 succeeds.
+
+### 8.4 Limitations
+- A transaction accepts at most 100 items, so one booking can cover at most 99 hours. Longer requests currently return HTTP 500.
+- Every cancelled transaction is reported as "already booked", although it can be cancelled for other reasons (for example, a transaction conflict or throttling).
+- Resource `status` is read before the transaction, so a status change made in between is not detected.
+- Slots must be deleted when a booking is rejected or cancelled (not implemented yet).
