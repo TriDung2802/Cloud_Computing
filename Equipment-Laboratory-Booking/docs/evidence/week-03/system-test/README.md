@@ -4,47 +4,77 @@
 
 | Property | Value |
 |---|---|
+| Frontend | `frontend/index.html` from branch `feature/week3-frontend-s3` (hosted page or opened locally) |
 | API | EquipmentBookingAPI (stage `dev`) |
 | Base URL | `https://cqf03ogl67.execute-api.us-east-1.amazonaws.com/dev` |
 | State Machine | EquipmentBookingApproval |
 | SNS Topic | BookingNotifications |
-| Testing Method | Browser and JavaScript Fetch API (no frontend in the repository yet) |
+| Region | us-east-1 |
 
 ## 2. End-to-End Flow
 
-API Gateway → Lambda (`booking_handler`) → DynamoDB → Step Functions (`approval_handler`) → DynamoDB → SNS email
+Frontend → API Gateway → Lambda (`resources_handler`, `booking_handler`) → DynamoDB → Step Functions (`approval_handler`) → DynamoDB → SNS email
 
-## 3. Test Cases
+The frontend covers viewing resources and creating bookings. It has no approval screen yet, so approval and rejection are started from the Step Functions console.
 
-| # | Step | Request / Action | Expected Result | Actual Result |
-|---|---|---|---|---|
-| 1 | List resources | `GET /resources` | 200, list of resources | Pending |
-| 2 | Resource detail | `GET /resources/EQUIPMENT%23EQ001` | 200, resource detail | Pending |
-| 3 | Create booking A | `POST /bookings` with a free future time window | 201, status PENDING, slots reserved in BookingSlots | Pending |
-| 4 | Duplicate booking | Same `POST /bookings` again | 409 "This time slot is already booked" | Pending |
-| 5 | Approve booking A | Start execution `{ "bookingId": "<A>", "action": "APPROVE", "approverId": "L01" }` | BookingApproved, email "Booking Approved", Bookings.status = APPROVED, slots kept | Pending |
-| 6 | Create booking B | `POST /bookings` with another free window | 201 | Pending |
-| 7 | Reject booking B | Start execution `{ "bookingId": "<B>", "action": "REJECT", "reason": "Test" }` | BookingRejected, email "Booking Rejected", Bookings.status = REJECTED, B's slots deleted | Pending |
-| 8 | Re-book B's window | `POST /bookings` with B's window | 201 (slots were released) | Pending |
-| 9 | Re-run on booking A | Start execution APPROVE on A again | AlreadyProcessed, no email | Pending |
+## 3. Booking Rules (current `booking_handler`)
 
-Example `POST /bookings` body:
+| Rule | Value |
+|---|---|
+| Opening hours (Vietnam time) | Start 07:00–16:00, end no later than 17:00, same day |
+| Duration | 1, 2 or 3 hours |
+| Start time | On the hour, in the future |
 
-```json
-{
-  "studentId": "S1",
-  "resourceId": "EQUIPMENT#EQ001",
-  "startTime": "2030-02-01T08:00:00+07:00",
-  "endTime": "2030-02-01T10:00:00+07:00"
-}
-```
+## 4. Test Cases
 
-## 4. Bugs Found and Fixes
+### 4.1 Frontend → API Gateway → Lambda → DynamoDB
+
+| # | Action on the frontend | Expected Result | Actual Result |
+|---|---|---|---|
+| 1 | Open the page | Resource list is shown (`GET /resources` 200) | Pending |
+| 2 | Select a resource | Resource details are shown (`GET /resources/{id}` 200) | Pending |
+| 3 | Submit booking A: free day, start 08:00, 2 hours | Success message; Bookings has A with status PENDING; BookingSlots has 2 slots for A | Pending |
+| 4 | Submit the same booking again | Error message "This time slot is already booked" (409); no new item in Bookings | Pending |
+| 5 | Submit booking B: another free window, 1 hour | Success message; B is PENDING | Pending |
+| 6 | Send a booking outside opening hours (e.g. 06:00) through the API | 400 "Start time must be between 07:00 and 16:00"; nothing written | Pending |
+
+### 4.2 Approval workflow → DynamoDB → SNS
+
+| # | Action | Expected Result | Actual Result |
+|---|---|---|---|
+| 7 | Start execution `{ "bookingId": "<A>", "action": "APPROVE", "approverId": "L01" }` | Path ends in NotifyApproved → BookingApproved; email "Booking Approved"; Bookings A = APPROVED; A's slots kept | Pending |
+| 8 | Start execution `{ "bookingId": "<B>", "action": "REJECT", "approverId": "L01", "reason": "Test" }` | Path ends in NotifyRejected → BookingRejected; email "Booking Rejected"; Bookings B = REJECTED; B's slot deleted | Pending |
+| 9 | Re-book B's window on the frontend | Success message (slot was released) | Pending |
+| 10 | Start execution APPROVE on A again | AlreadyProcessed (Failed); no new email | Pending |
+| 11 | Start execution with `"bookingId": "does-not-exist"` | BookingNotFound (Failed); no email | Pending |
+
+## 5. Evidence
+
+Save screenshots in this folder:
+
+| File | Test case |
+|---|---|
+| `01-frontend-resources.png` | 1–2 |
+| `02-frontend-booking-success.png` | 3 |
+| `03-frontend-booking-conflict.png` | 4 |
+| `04-api-outside-hours-400.png` | 6 |
+| `05-dynamodb-pending.png` | 3, 5 |
+| `06-execution-approve.png` + `07-email-approved.png` | 7 |
+| `08-execution-reject.png` + `09-email-rejected.png` | 8 |
+| `10-frontend-rebook-success.png` | 9 |
+| `11-execution-already-processed.png` | 10 |
+| `12-dynamodb-final.png` | 7–9 (Bookings and BookingSlots) |
+
+## 6. Bugs Found and Fixes
 
 | # | Problem | Fix | Status |
 |---|---|---|---|
 | – | – | – | – |
 
-## 5. Conclusion
+## 7. Compatibility Check
+
+`booking_handler` on `feature/week3-frontend-s3` still stores `startTime` / `endTime` as UTC strings (`YYYY-MM-DDTHH:MM:SSZ`) and creates one BookingSlots item per hour. `approval_handler` rebuilds the slots the same way, so rejection still releases the correct slots.
+
+## 8. Conclusion
 
 To be completed after the tests are run.
