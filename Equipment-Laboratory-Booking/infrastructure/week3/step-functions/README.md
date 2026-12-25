@@ -49,13 +49,39 @@ SNS Topic ARN used in the definition:
 
 ## 6. Testing Results
 
+### 6.1 Deployed version on AWS (24/12)
+
+The `EquipmentBookingApproval` state machine currently deployed in the team account (246633795401) was updated by Cao Do Tri Dung on 24/12 with a simpler SNS flow:
+
+`ProcessApproval` (Lambda) → `CheckDecision` (Choice on `$.approvalResult.status`) → `SendApprovedNotification` / `SendRejectedNotification` (SNS Publish) or `UnknownDecision` (Fail)
+
+| Test Case | Execution | Result | Evidence |
+|---|---|---|---|
+| Approve `SNS-TEST-APPROVE-001` | `7af9e3fc-6821-4a68-8dd9-22e1d6a5b547` | Passed – Succeeded, email "Booking SNS-TEST-APPROVE-001 has been APPROVED.", Bookings status APPROVED | [execution](../../../docs/evidence/week3/sns-approve-execution%20(2).png), [input/output](../../../docs/evidence/week3/sns-approve-execution.png), [email](../../../docs/evidence/week3/sns-approve-email.png) |
+| Reject `SNS-TEST-REJECT-001` | `1553e9ca-c14d-4c31-b13a-7f89d6920699` | Passed – email "Booking Rejected" / "Booking SNS-TEST-REJECT-001 has been REJECTED.", Bookings status REJECTED | [input/output](../../../docs/evidence/week3/sns-reject-execution%20.png), [email](../../../docs/evidence/week3/sns-reject-email.png), [DynamoDB](../../../docs/evidence/week3/dynamodb-approve%20and%20reject.png) |
+
+Both test bookings were created directly in DynamoDB, not through the frontend. Slot release on rejection is not shown in this evidence.
+
+### 6.2 Repository version (`step-functions/approval-workflow.json`)
+
 | Test Case | Expected Result | Actual Result |
 |---|---|---|
-| Approve a PENDING booking | BookingApproved + "Booking Approved" email | Pending |
-| Reject a PENDING booking | BookingRejected + "Booking Rejected" email, slots deleted | Pending |
-| Re-run on a processed booking | AlreadyProcessed, no email | Pending |
-| Non-existent bookingId | BookingNotFound, no email | Pending |
+| Approve a PENDING booking | ... → NotifyApproved → BookingApproved + "Booking Approved" email with resource, time and student | Pending (not deployed yet) |
+| Reject a PENDING booking | ... → NotifyRejected → BookingRejected + "Booking Rejected" email, slots deleted | Pending (not deployed yet) |
+| Re-run on a processed booking | AlreadyProcessed, no email | Pending (not deployed yet) |
+| Non-existent bookingId | BookingNotFound, no email | Pending (not deployed yet) |
 | Automated tests (moto + ASL simulator) | All pass | Passed (27/27) |
+
+### 6.3 Difference between the two versions
+
+| | Deployed version | Repository version |
+|---|---|---|
+| Input check before Lambda | No | ValidateInput |
+| 404 / 409 from approval_handler | Not handled separately (UnknownDecision) | BookingNotFound / AlreadyProcessed, no email |
+| Email content | Booking ID and decision | Booking ID, resource, time window, student ID and decision |
+| SNS failure | Execution fails at the SNS step | Retry, then NotificationFailed |
+
+Next step: deploy the repository version to `EquipmentBookingApproval` and re-run the tests in Section 6.2 with bookings created through the frontend.
 
 ## 7. Notes
 
