@@ -2,6 +2,8 @@
 
 Screenshots for Week 3. Save each file with the name below, in this folder, and commit it with git (not "Add files via upload") so the commit history shows the author.
 
+> Evidence already captured by the team on 24–25/12 (frontend on S3, API tests, SNS approve/reject executions and emails, DynamoDB) is in [`../week3/`](../week3/). Those SNS tests ran on the deployed version of the state machine described in `infrastructure/week3/step-functions/README.md` (Section 6.1). The files below are for the repository version and the end-to-end test.
+
 | File | What to capture |
 |---|---|
 | `01-state-machine-definition.png` | EquipmentBookingApproval graph showing NotifyApproved / NotifyRejected |
