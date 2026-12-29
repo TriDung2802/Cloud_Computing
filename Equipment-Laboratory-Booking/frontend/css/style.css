@@ -274,3 +274,247 @@ footer {
     font-size: 14px;
     background: white;
 }
+
+/* ==============================
+   BOOKING MANAGEMENT
+================================ */
+
+.booking-management {
+    margin-top: 20px;
+}
+
+.booking-management-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.booking-management-toolbar select {
+    min-width: 180px;
+    padding: 10px 12px;
+    border: 1px solid #d6deea;
+    border-radius: 7px;
+    background: white;
+    color: #243047;
+    font-size: 14px;
+}
+
+.booking-list {
+    display: grid;
+    gap: 12px;
+}
+
+.booking-card {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 17px;
+    transition: 0.2s;
+}
+
+.booking-card:hover {
+    border-color: #3977b9;
+    box-shadow: 0 3px 12px rgba(20, 40, 70, 0.07);
+}
+
+.booking-card h4 {
+    color: #173b67;
+    margin-bottom: 8px;
+}
+
+.booking-card p {
+    color: #64748b;
+    font-size: 13px;
+    margin: 5px 0;
+    overflow-wrap: anywhere;
+}
+
+.booking-card .view-booking-btn {
+    margin-top: 12px;
+}
+
+.detail-card h4 {
+    color: #173b67;
+    margin-bottom: 15px;
+}
+
+/* Status badges */
+
+.status-badge {
+    display: inline-block;
+    padding: 4px 11px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.status-pending {
+    background: #fff2d6;
+    color: #a56800;
+}
+
+.status-approved {
+    background: #d9f5e5;
+    color: #167447;
+}
+
+.status-rejected {
+    background: #fde2e2;
+    color: #b42318;
+}
+
+/* Approval and rejection form */
+
+.booking-decision {
+    margin-top: 22px;
+    padding: 20px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+.booking-decision h4 {
+    margin-bottom: 16px;
+}
+
+.booking-decision label {
+    display: block;
+    margin: 12px 0 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #334155;
+}
+
+.booking-decision input,
+.booking-decision textarea {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #d6deea;
+    border-radius: 7px;
+    font: inherit;
+    font-size: 14px;
+    background: #fff;
+}
+
+.booking-decision textarea {
+    min-height: 90px;
+    resize: vertical;
+}
+
+.booking-decision input:focus,
+.booking-decision textarea:focus,
+.booking-management-toolbar select:focus {
+    outline: none;
+    border-color: #3977b9;
+    box-shadow: 0 0 0 2px rgba(57, 119, 185, 0.12);
+}
+
+.decision-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 18px;
+}
+
+.booking-decision-btn {
+    flex: 1;
+    border: none;
+    border-radius: 7px;
+    padding: 11px 18px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+.booking-decision-btn[data-action="APPROVE"] {
+    background: #16804a;
+    color: white;
+}
+
+.booking-decision-btn[data-action="APPROVE"]:hover {
+    background: #11663b;
+}
+
+.booking-decision-btn[data-action="REJECT"] {
+    background: #c0392b;
+    color: white;
+}
+
+.booking-decision-btn[data-action="REJECT"]:hover {
+    background: #a52d22;
+}
+
+.booking-decision-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+@media (max-width: 650px) {
+    .decision-actions {
+        flex-direction: column;
+    }
+
+    .booking-management-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .booking-management-toolbar select {
+        width: 100%;
+    }
+}
+/* Booking detail layout */
+
+.booking-detail-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid #e2e8f0;
+    margin-bottom: 18px;
+}
+
+.booking-detail-id {
+    color: #64748b;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    margin-top: 5px;
+}
+
+.booking-detail-group {
+    padding: 16px 0;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.booking-detail-group h5 {
+    color: #173b67;
+    font-size: 15px;
+    margin-bottom: 10px;
+}
+
+.booking-detail-group p {
+    color: #475569;
+    font-size: 14px;
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.booking-processed {
+    margin-top: 20px;
+    padding: 14px;
+    background: #f1f5f9;
+    border-radius: 8px;
+    color: #475569;
+    font-size: 14px;
+}
+
+.decision-description {
+    color: #64748b;
+    font-size: 13px;
+    margin-bottom: 12px;
+}

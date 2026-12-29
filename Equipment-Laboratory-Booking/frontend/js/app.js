@@ -354,6 +354,18 @@ function getStatusLabel(status) {
 
     return labels[status] || status;
 }
+function getStatusClass(status) {
+    switch (status) {
+        case "PENDING":
+            return "status-pending";
+        case "APPROVED":
+            return "status-approved";
+        case "REJECTED":
+            return "status-rejected";
+        default:
+            return "";
+    }
+}
 
 function formatBookingDate(value) {
     if (!value) return "Không có dữ liệu";
@@ -415,7 +427,9 @@ async function loadBookings() {
 
                     <p>
                         <strong>Trạng thái:</strong>
-                        ${escapeHTML(getStatusLabel(booking.status))}
+                        <span class="status-badge ${getStatusClass(booking.status)}">
+                            ${escapeHTML(getStatusLabel(booking.status))}
+                        </span>
                     </p>
                 </div>
 
@@ -443,8 +457,13 @@ async function loadBookings() {
 }
 
 // Tải chi tiết một booking.
+
+
 async function viewBooking(bookingId) {
     try {
+        bookingDetail.innerHTML =
+            '<p class="loading">Đang tải chi tiết booking...</p>';
+
         const response = await fetch(
             `${API_BASE}/bookings/${encodeURIComponent(bookingId)}`
         );
@@ -457,49 +476,117 @@ async function viewBooking(bookingId) {
 
         const booking = data.booking || data;
 
+        const statusClass = getStatusClass(booking.status);
+        const statusLabel = getStatusLabel(booking.status);
+
+        const decisionSection = booking.status === "PENDING"
+            ? `
+                <div class="booking-decision">
+                    <h4>Xử lý yêu cầu</h4>
+                    <p class="decision-description">
+                        Nhập mã người duyệt và lựa chọn xử lý yêu cầu đặt lịch.
+                    </p>
+
+                    <label for="approverId">Mã người duyệt</label>
+                    <input
+                        type="text"
+                        id="approverId"
+                        placeholder="Ví dụ: LECTURER001"
+                        required
+                    >
+
+                    <label for="decisionReason">Lý do</label>
+                    <textarea
+                        id="decisionReason"
+                        maxlength="500"
+                        placeholder="Nhập lý do nếu cần..."
+                    ></textarea>
+
+                    <div class="decision-actions">
+                        <button
+                            type="button"
+                            class="booking-decision-btn"
+                            data-action="APPROVE"
+                            data-booking-id="${escapeHTML(booking.bookingId)}"
+                        >
+                            Approve
+                        </button>
+
+                        <button
+                            type="button"
+                            class="booking-decision-btn"
+                            data-action="REJECT"
+                            data-booking-id="${escapeHTML(booking.bookingId)}"
+                        >
+                            Reject
+                        </button>
+                    </div>
+                </div>
+            `
+            : `
+                <div class="booking-processed">
+                    <p>Booking này đã được xử lý.</p>
+                </div>
+            `;
+
         bookingDetail.innerHTML = `
             <div class="detail-card">
-                <h4>Thông tin booking</h4>
+                <div class="booking-detail-header">
+                    <div>
+                        <h4>Thông tin booking</h4>
+                        <p class="booking-detail-id">
+                            ${escapeHTML(booking.bookingId)}
+                        </p>
+                    </div>
 
-                <p>
-                    <strong>Mã booking:</strong>
-                    ${escapeHTML(booking.bookingId)}
-                </p>
+                    <span class="status-badge ${statusClass}">
+                        ${escapeHTML(statusLabel)}
+                    </span>
+                </div>
 
-                <p>
-                    <strong>Mã sinh viên:</strong>
-                    ${escapeHTML(booking.studentId)}
-                </p>
+                <div class="booking-detail-group">
+                    <h5>Thông tin người đặt</h5>
 
-                <p>
-                    <strong>Mã tài nguyên:</strong>
-                    ${escapeHTML(booking.resourceId)}
-                </p>
+                    <p>
+                        <strong>Mã sinh viên:</strong>
+                        ${escapeHTML(booking.studentId)}
+                    </p>
 
-                <p>
-                    <strong>Loại tài nguyên:</strong>
-                    ${escapeHTML(booking.resourceType)}
-                </p>
+                    <p>
+                        <strong>Ngày tạo:</strong>
+                        ${escapeHTML(formatBookingDate(booking.createdAt))}
+                    </p>
+                </div>
 
-                <p>
-                    <strong>Thời gian bắt đầu:</strong>
-                    ${escapeHTML(formatBookingDate(booking.startTime))}
-                </p>
+                <div class="booking-detail-group">
+                    <h5>Thông tin tài nguyên</h5>
 
-                <p>
-                    <strong>Thời gian kết thúc:</strong>
-                    ${escapeHTML(formatBookingDate(booking.endTime))}
-                </p>
+                    <p>
+                        <strong>Mã tài nguyên:</strong>
+                        ${escapeHTML(booking.resourceId)}
+                    </p>
 
-                <p>
-                    <strong>Ngày tạo:</strong>
-                    ${escapeHTML(formatBookingDate(booking.createdAt))}
-                </p>
+                    <p>
+                        <strong>Loại tài nguyên:</strong>
+                        ${escapeHTML(booking.resourceType)}
+                    </p>
+                </div>
 
-                <p>
-                    <strong>Trạng thái:</strong>
-                    ${escapeHTML(getStatusLabel(booking.status))}
-                </p>
+                <div class="booking-detail-group">
+                    <h5>Thời gian sử dụng</h5>
+
+                    <p>
+                        <strong>Bắt đầu:</strong>
+                        ${escapeHTML(formatBookingDate(booking.startTime))}
+                    </p>
+
+                    <p>
+                        <strong>Kết thúc:</strong>
+                        ${escapeHTML(formatBookingDate(booking.endTime))}
+                    </p>
+                </div>
+
+                ${decisionSection}
             </div>
         `;
 
@@ -511,15 +598,86 @@ async function viewBooking(bookingId) {
     }
 }
 
+
 // Xử lý nút xem chi tiết.
 bookingList.addEventListener("click", event => {
     const button = event.target.closest(".view-booking-btn");
 
     if (!button) return;
 
-    const bookingId = button.dataset.bookingId;
-    viewBooking(bookingId);
+    viewBooking(button.dataset.bookingId);
 });
+
+// Xử lý duyệt hoặc từ chối booking.
+bookingDetail.addEventListener("click", async event => {
+    const button = event.target.closest(".booking-decision-btn");
+
+    if (!button) return;
+
+    const bookingId = button.dataset.bookingId;
+    const action = button.dataset.action;
+
+    const approverId = document
+        .getElementById("approverId").value.trim();
+
+    const reason = document
+        .getElementById("decisionReason").value.trim();
+
+    if (!approverId) {
+        alert("Vui lòng nhập mã người duyệt.");
+        return;
+    }
+
+    if (!confirm(
+        action === "APPROVE"
+            ? "Bạn có chắc muốn duyệt booking này?"
+            : "Bạn có chắc muốn từ chối booking này?"
+    )) {
+        return;
+    }
+
+    const decisionButtons = bookingDetail.querySelectorAll(
+        ".booking-decision-btn"
+    );
+
+    decisionButtons.forEach(item => item.disabled = true);
+
+    try {
+        const response = await fetch(
+            `${API_BASE}/bookings/${encodeURIComponent(bookingId)}/approval`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    action,
+                    approverId,
+                    reason
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.message || `HTTP ${response.status}`);
+        }
+
+        alert(
+            `Đã gửi yêu cầu ${action === "APPROVE" ? "duyệt" : "từ chối"} booking.`
+        );
+
+        await loadBookings();
+
+    } catch (error) {
+        alert(`Không thể xử lý booking: ${error.message}`);
+
+        decisionButtons.forEach(item => item.disabled = false);
+        console.error("Booking decision error:", error);
+    }
+});
+
 
 // Lọc theo trạng thái.
 bookingStatusFilter.addEventListener("change", () => {
