@@ -9,6 +9,8 @@ B1_SLOTS = ["2030-01-01T01:00:00Z", "2030-01-01T02:00:00Z"]
 
 
 def call(module, payload):
+    # Mac dinh nguoi duyet la giang vien L01 (co quyen); test nao can khac thi tu truyen approverId
+    payload = {"approverId": "L01", **payload}
     return module.lambda_handler(payload, None)
 
 
@@ -139,7 +141,7 @@ def test_invalid_inputs(aws, approval):
 # ---------------------------------------------------------------- Goi qua API Gateway
 def test_api_gateway_format(aws, approval):
     aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
-    event = {"pathParameters": {"id": B1}, "body": json.dumps({"action": "REJECT"})}
+    event = {"pathParameters": {"id": B1}, "body": json.dumps({"action": "REJECT", "approverId": "L01"})}
 
     res = approval.lambda_handler(event, None)
 
@@ -153,3 +155,34 @@ def test_api_gateway_invalid_json(aws, approval):
     res = approval.lambda_handler({"body": "{not json"}, None)
     assert res["statusCode"] == 400
     assert "not valid JSON" in json.loads(res["body"])["message"]
+
+
+# ---------------------------------------------------------------- Phan quyen (Week 4)
+def test_admin_can_approve(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+    res = call(approval, {"bookingId": B1, "action": "APPROVE", "approverId": "A01"})
+    assert res["statusCode"] == 200
+    assert aws.get_booking(B1)["decidedBy"] == "A01"
+
+
+def test_missing_approver_is_rejected(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+    res = approval.lambda_handler({"bookingId": B1, "action": "APPROVE"}, None)
+    assert res["statusCode"] == 400
+    assert aws.get_booking(B1)["status"] == "PENDING"
+
+
+def test_unauthorized_approvers_get_403_and_nothing_changes(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+    for approver in ("S1", "L02", "NO_SUCH_USER"):  # sinh vien, giang vien bi khoa, khong ton tai
+        for action in ("APPROVE", "REJECT"):
+            res = call(approval, {"bookingId": B1, "action": action, "approverId": approver})
+            assert res["statusCode"] == 403, (approver, action)
+    assert aws.get_booking(B1)["status"] == "PENDING"
+    assert [aws.slot_owner(s) for s in B1_SLOTS] == [B1, B1]  # slot khong bi xoa
+
+
+def test_unauthorized_check_happens_before_booking_lookup(aws, approval):
+    # Nguoi khong co quyen nhan 403 ca khi booking khong ton tai (khong lo thong tin booking)
+    res = call(approval, {"bookingId": "no-such-id", "action": "APPROVE", "approverId": "S1"})
+    assert res["statusCode"] == 403

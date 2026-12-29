@@ -32,7 +32,12 @@ from botocore.exceptions import ClientError
 dynamodb = boto3.resource("dynamodb")
 BOOKINGS_TABLE = os.environ["BOOKINGS_TABLE"]
 BOOKING_SLOTS_TABLE = os.environ["BOOKING_SLOTS_TABLE"]
+USERS_TABLE = os.environ.get("USERS_TABLE", "Users")
 booking_table = dynamodb.Table(BOOKINGS_TABLE)
+users_table = dynamodb.Table(USERS_TABLE)
+
+# Chi giang vien va admin duoc duyet / tu choi booking
+APPROVER_ROLES = {"LECTURER", "ADMIN"}
 
 # action gui len -> trang thai moi cua booking
 ACTION_TO_STATUS = {"APPROVE": "APPROVED", "REJECT": "REJECTED"}
@@ -44,6 +49,8 @@ MAX_REASON_LENGTH = 500
 class BadRequest(Exception):
     """Input sai -> 400."""
 
+class Forbidden(Exception):
+    """Nguoi duyet khong ton tai, bi khoa hoac khong co quyen -> 403."""
 
 class Conflict(Exception):
     """Booking da duoc xu ly / slot thuoc booking khac -> 409."""
@@ -121,8 +128,8 @@ def validate_payload(payload):
         raise BadRequest("action must be APPROVE or REJECT")
 
     approver_id = payload.get("approverId")
-    if approver_id is not None and (not isinstance(approver_id, str) or not approver_id.strip()):
-        raise BadRequest("approverId must be a non-empty string")
+    if not isinstance(approver_id, str) or not approver_id.strip():
+        raise BadRequest("approverId is required")
 
     reason = payload.get("reason")
     if reason is not None:
@@ -170,6 +177,17 @@ def decision_update(new_status, decided_at, approver_id, reason):
         "ExpressionAttributeNames": {"#s": "status"},  # status la reserved word
         "ExpressionAttributeValues": values,
     }
+
+def check_approver(approver_id):
+    """Doc role cua nguoi duyet trong bang Users. Chi LECTURER / ADMIN dang ACTIVE moi duoc duyet."""
+    user = users_table.get_item(Key={"userId": approver_id}).get("Item")
+    if not user:
+        raise Forbidden("Approver not found")
+    if user.get("status", "ACTIVE") != "ACTIVE":
+        raise Forbidden("Approver account is not active")
+    if user.get("role") not in APPROVER_ROLES:
+        raise Forbidden("Only LECTURER or ADMIN can approve or reject bookings")
+    return user
 
 
 def get_current_status(booking_id):
@@ -253,6 +271,8 @@ def lambda_handler(event, context):
     try:
         payload, is_http = parse_event(event)
         booking_id, action, approver_id, reason = validate_payload(payload)
+        # Kiem tra quyen truoc khi doc booking, de nguoi khong co quyen khong biet booking co ton tai hay khong
+        check_approver(approver_id)
 
         booking = booking_table.get_item(
             Key={"bookingId": booking_id}, ConsistentRead=True
@@ -286,6 +306,8 @@ def lambda_handler(event, context):
 
     except BadRequest as error:
         return build_response(400, {"message": str(error)}, is_http)
+    except Forbidden as error:
+        return build_response(403, {"message": str(error)}, is_http)
     except Conflict as error:
         body = {"message": str(error)}
         if error.current_status:

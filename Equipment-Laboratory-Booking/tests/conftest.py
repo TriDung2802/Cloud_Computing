@@ -92,10 +92,20 @@ def create_tables():
         ],
         BillingMode="PAY_PER_REQUEST",
     )
-    boto3.resource("dynamodb").Table("Resources").put_item(Item={
+    db.create_table(
+        TableName="Users",
+        KeySchema=[{"AttributeName": "userId", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "userId", **s}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    ddb = boto3.resource("dynamodb")
+    ddb.Table("Resources").put_item(Item={
         "resourceId": RESOURCE_ID, "resourceType": "LAB", "name": "Lab 1", "status": "AVAILABLE",
     })
-
+    users = ddb.Table("Users")
+    for user_id, role, status in [("L01", "LECTURER", "ACTIVE"), ("A01", "ADMIN", "ACTIVE"),
+                                  ("S1", "STUDENT", "ACTIVE"), ("L02", "LECTURER", "INACTIVE")]:
+        users.put_item(Item={"userId": user_id, "role": role, "status": status})
 
 class Seeder:
     """Tao booking PENDING + cac slot, giong du lieu booking_handler ghi ra."""

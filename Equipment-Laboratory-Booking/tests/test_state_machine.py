@@ -85,6 +85,7 @@ class FakeSNS:
 
 def execute(definition, approval, workflow_input, sns=None):
     sns = sns if sns is not None else FakeSNS()
+    workflow_input = {"approverId": "L01", **workflow_input}
     return run(definition, workflow_input,
                {"approval_handler": lambda payload: approval.lambda_handler(payload, None),
                 "sns:publish": sns})
