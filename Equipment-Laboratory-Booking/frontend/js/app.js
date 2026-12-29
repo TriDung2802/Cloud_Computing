@@ -1,4 +1,3 @@
-
 const API_BASE = "https://cqf03ogl67.execute-api.us-east-1.amazonaws.com/dev";
 
 const resourceList = document.getElementById("resourceList");
@@ -337,3 +336,204 @@ bookingForm.addEventListener("submit", async event => {
 refreshBtn.addEventListener("click", loadResources);
 
 loadResources();
+
+
+// ==================== BOOKING MANAGEMENT ====================
+const bookingList = document.getElementById("bookingList");
+const bookingDetail = document.getElementById("bookingDetail");
+const bookingStatusFilter = document.getElementById("bookingStatusFilter");
+const refreshBookingsBtn = document.getElementById("refreshBookingsBtn");
+const bookingManagementMessage = document.getElementById("bookingManagementMessage");
+
+function getStatusLabel(status) {
+    const labels = {
+        PENDING: "Chờ duyệt",
+        APPROVED: "Đã duyệt",
+        REJECTED: "Đã từ chối"
+    };
+
+    return labels[status] || status;
+}
+
+function formatBookingDate(value) {
+    if (!value) return "Không có dữ liệu";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return "Không có dữ liệu";
+    }
+
+    return date.toLocaleString("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh"
+    });
+}
+
+// Tải danh sách booking và lọc theo trạng thái.
+async function loadBookings() {
+    bookingList.innerHTML =
+        '<p class="loading">Đang tải danh sách yêu cầu...</p>';
+
+    bookingManagementMessage.textContent = "";
+
+    const status = bookingStatusFilter.value;
+    const query = status
+        ? `?status=${encodeURIComponent(status)}`
+        : "";
+
+    try {
+        const response = await fetch(`${API_BASE}/bookings${query}`);
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.message || `HTTP ${response.status}`);
+        }
+
+        const bookings = data.bookings || [];
+
+        if (bookings.length === 0) {
+            bookingList.innerHTML =
+                '<p class="empty-state">Không có yêu cầu đặt lịch nào.</p>';
+            return;
+        }
+
+        bookingList.innerHTML = bookings.map(booking => `
+            <div class="booking-card">
+                <div class="booking-card-info">
+                    <h4>Booking: ${escapeHTML(booking.bookingId)}</h4>
+
+                    <p>
+                        <strong>Mã sinh viên:</strong>
+                        ${escapeHTML(booking.studentId)}
+                    </p>
+
+                    <p>
+                        <strong>Tài nguyên:</strong>
+                        ${escapeHTML(booking.resourceId)}
+                    </p>
+
+                    <p>
+                        <strong>Trạng thái:</strong>
+                        ${escapeHTML(getStatusLabel(booking.status))}
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    class="btn btn-primary view-booking-btn"
+                    data-booking-id="${escapeHTML(booking.bookingId)}">
+                    Xem chi tiết
+                </button>
+            </div>
+        `).join("");
+
+    } catch (error) {
+        bookingList.innerHTML =
+            '<p class="empty-state">Không thể tải danh sách booking.</p>';
+
+        showMessage(
+            bookingManagementMessage,
+            `Lỗi: ${error.message}`,
+            "error"
+        );
+
+        console.error("Load bookings error:", error);
+    }
+}
+
+// Tải chi tiết một booking.
+async function viewBooking(bookingId) {
+    try {
+        const response = await fetch(
+            `${API_BASE}/bookings/${encodeURIComponent(bookingId)}`
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.message || `HTTP ${response.status}`);
+        }
+
+        const booking = data.booking || data;
+
+        bookingDetail.innerHTML = `
+            <div class="detail-card">
+                <h4>Thông tin booking</h4>
+
+                <p>
+                    <strong>Mã booking:</strong>
+                    ${escapeHTML(booking.bookingId)}
+                </p>
+
+                <p>
+                    <strong>Mã sinh viên:</strong>
+                    ${escapeHTML(booking.studentId)}
+                </p>
+
+                <p>
+                    <strong>Mã tài nguyên:</strong>
+                    ${escapeHTML(booking.resourceId)}
+                </p>
+
+                <p>
+                    <strong>Loại tài nguyên:</strong>
+                    ${escapeHTML(booking.resourceType)}
+                </p>
+
+                <p>
+                    <strong>Thời gian bắt đầu:</strong>
+                    ${escapeHTML(formatBookingDate(booking.startTime))}
+                </p>
+
+                <p>
+                    <strong>Thời gian kết thúc:</strong>
+                    ${escapeHTML(formatBookingDate(booking.endTime))}
+                </p>
+
+                <p>
+                    <strong>Ngày tạo:</strong>
+                    ${escapeHTML(formatBookingDate(booking.createdAt))}
+                </p>
+
+                <p>
+                    <strong>Trạng thái:</strong>
+                    ${escapeHTML(getStatusLabel(booking.status))}
+                </p>
+            </div>
+        `;
+
+    } catch (error) {
+        bookingDetail.innerHTML =
+            '<p class="empty-state">Không thể tải chi tiết booking.</p>';
+
+        console.error("Booking detail error:", error);
+    }
+}
+
+// Xử lý nút xem chi tiết.
+bookingList.addEventListener("click", event => {
+    const button = event.target.closest(".view-booking-btn");
+
+    if (!button) return;
+
+    const bookingId = button.dataset.bookingId;
+    viewBooking(bookingId);
+});
+
+// Lọc theo trạng thái.
+bookingStatusFilter.addEventListener("change", () => {
+    bookingDetail.innerHTML = `
+        <p class="empty-state">
+            Chọn một yêu cầu để xem thông tin chi tiết.
+        </p>
+    `;
+
+    loadBookings();
+});
+
+// Làm mới danh sách.
+refreshBookingsBtn.addEventListener("click", loadBookings);
+
+// Tải booking khi mở trang.
+loadBookings();
