@@ -1,6 +1,8 @@
 """Kiem thu approval_handler tren DynamoDB gia lap (moto)."""
 import json
 
+import pytest
+
 B1 = "booking-1"
 B2 = "booking-2"
 # 08:00-10:00 gio VN = 01:00-03:00 UTC
@@ -186,3 +188,23 @@ def test_unauthorized_check_happens_before_booking_lookup(aws, approval):
     # Nguoi khong co quyen nhan 403 ca khi booking khong ton tai (khong lo thong tin booking)
     res = call(approval, {"bookingId": "no-such-id", "action": "APPROVE", "approverId": "S1"})
     assert res["statusCode"] == 403
+
+    
+
+# ---------------------------------------------------------------- Conditional write (Week 4)
+def test_conditional_write_blocks_late_approve(aws, approval):
+    # Mo phong 2 nguoi duyet cung luc: nguoi kia da duyet xong truoc khi lenh ghi cua minh chay
+    aws.booking(B1, B1_START, B1_END, status="APPROVED", slots=B1_SLOTS)
+    with pytest.raises(approval.Conflict):
+        approval.approve_booking(B1, "2030-01-01T00:00:00Z", "L01", None)
+    assert aws.get_booking(B1)["status"] == "APPROVED"
+
+
+def test_conditional_write_blocks_late_reject_and_keeps_slots(aws, approval):
+    aws.booking(B1, B1_START, B1_END, status="APPROVED", slots=B1_SLOTS)
+    booking = aws.get_booking(B1)
+    booking["status"] = "PENDING"  # ban doc cu, truoc khi nguoi kia duyet
+    with pytest.raises(approval.Conflict):
+        approval.reject_booking(booking, "2030-01-01T00:00:00Z", "L01", None)
+    assert aws.get_booking(B1)["status"] == "APPROVED"
+    assert [aws.slot_owner(s) for s in B1_SLOTS] == [B1, B1]  # transaction huy, slot con nguyen
