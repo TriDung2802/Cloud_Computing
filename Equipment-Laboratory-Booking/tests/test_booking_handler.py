@@ -100,3 +100,20 @@ def test_invalid_requests_return_400(aws, booking_module, payload):
     status, _ = post(booking_module, payload)
     assert status == 400
     assert booking_count() == 0
+
+
+    
+
+# ---------------------------------------------------------------- Security (Week 4)
+@pytest.mark.parametrize("raw_body", ["{not json", "[]", "\"text\"", "123"])
+def test_malformed_body_returns_400(aws, booking_module, raw_body):
+    res = booking_module.lambda_handler({"body": raw_body}, None)
+    assert res["statusCode"] == 400
+    assert booking_count() == 0
+
+
+@pytest.mark.parametrize("field", ["studentId", "resourceId"])
+def test_non_string_ids_return_400(aws, booking_module, field):
+    status, _ = post(booking_module, {**req(8, 1), field: 123})
+    assert status == 400
+    assert booking_count() == 0

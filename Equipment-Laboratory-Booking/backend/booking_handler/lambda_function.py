@@ -43,16 +43,28 @@ def lambda_handler(event, context):
         body = event.get("body")
 
         if isinstance(body, str):
-            body = json.loads(body)
+            try:
+                body = json.loads(body)
+            except json.JSONDecodeError:
+                return response(400, {
+                    "message": "Request body is not valid JSON"
+                })
         elif body is None:
             body = event
+
+        if not isinstance(body, dict):
+            return response(400, {
+                "message": "Request body must be a JSON object"
+            })
 
         student_id = body.get("studentId")
         resource_id = body.get("resourceId")
         start_time = body.get("startTime")
         end_time = body.get("endTime")
 
-        if not all([student_id, resource_id, start_time, end_time]):
+        # Bat buoc co du 4 truong va deu la chuoi khong rong
+        if not all(isinstance(v, str) and v.strip()
+                   for v in [student_id, resource_id, start_time, end_time]):
             return response(400, {
                 "message": "Missing required fields"
             })
