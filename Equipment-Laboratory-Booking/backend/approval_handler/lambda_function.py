@@ -5,7 +5,7 @@ Input (goi truc tiep tu Step Functions hoac Lambda test event):
     {
       "bookingId": "<uuid>",
       "action": "APPROVE" | "REJECT",
-      "approverId": "L01",          # tuy chon
+      "approverId": "L01",          # bat buoc, phai la LECTURER/ADMIN ACTIVE trong bang Users
       "reason": "Lab bao tri"       # tuy chon, toi da 500 ky tu
     }
 
@@ -17,11 +17,12 @@ Ket qua:
       de Choice state doc duoc $.statusCode.
     - Goi qua API Gateway: tra ve dang proxy {"statusCode", "headers", "body"}.
 
-Bien moi truong: BOOKINGS_TABLE, BOOKING_SLOTS_TABLE
+Bien moi truong: BOOKINGS_TABLE, BOOKING_SLOTS_TABLE, USERS_TABLE (mac dinh Users), LOG_LEVEL (mac dinh INFO)
 Quyen IAM can co: dynamodb:GetItem, dynamodb:UpdateItem tren Bookings;
                   dynamodb:DeleteItem tren BookingSlots (dung trong TransactWriteItems).
 """
 import json
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -29,6 +30,8 @@ from decimal import Decimal
 import boto3
 from botocore.exceptions import ClientError
 
+logger = logging.getLogger("approval_handler")
+logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 dynamodb = boto3.resource("dynamodb")
 BOOKINGS_TABLE = os.environ["BOOKINGS_TABLE"]
 BOOKING_SLOTS_TABLE = os.environ["BOOKING_SLOTS_TABLE"]
@@ -62,6 +65,11 @@ class Conflict(Exception):
 
 # ---------------------------------------------------------------------------
 # Helpers
+
+def log_event(level, event_name, **fields):
+    """Ghi 1 dong log dang JSON (de loc bang CloudWatch Logs Insights).
+    Chi ghi ID, trang thai va ma loi; KHONG ghi body request, ly do (reason) hay thong tin dang nhap."""
+    logger.log(level, json.dumps({"event": event_name, **fields}, default=str))
 # ---------------------------------------------------------------------------
 def to_jsonable(value):
     """Doi Decimal (kieu so cua DynamoDB) sang int/float de json.dumps duoc."""
@@ -273,15 +281,18 @@ def lambda_handler(event, context):
         booking_id, action, approver_id, reason = validate_payload(payload)
         # Kiem tra quyen truoc khi doc booking, de nguoi khong co quyen khong biet booking co ton tai hay khong
         check_approver(approver_id)
+        log_event(logging.INFO, "approval_requested", bookingId=booking_id, action=action, approverId=approver_id)
 
         booking = booking_table.get_item(
             Key={"bookingId": booking_id}, ConsistentRead=True
         ).get("Item")
         if not booking:
+            log_event(logging.WARNING, "booking_not_found", bookingId=booking_id)
             return build_response(404, {"message": "Booking not found", "bookingId": booking_id}, is_http)
 
         # Kiem tra trang thai truoc khi xu ly
         if booking.get("status") != "PENDING":
+            log_event(logging.WARNING, "already_processed", bookingId=booking_id, status=booking.get("status"))
             return build_response(409, {
                 "message": "Booking has already been processed",
                 "bookingId": booking_id,
@@ -296,6 +307,8 @@ def lambda_handler(event, context):
             updated, released = reject_booking(booking, decided_at, approver_id, reason)
             message = "Booking rejected and slots released"
 
+        log_event(logging.INFO, "booking_decided", bookingId=booking_id, status=updated["status"],
+                  approverId=approver_id, releasedSlots=len(released))
         return build_response(200, {
             "message": message,
             "bookingId": booking_id,
@@ -305,14 +318,20 @@ def lambda_handler(event, context):
         }, is_http)
 
     except BadRequest as error:
+        log_event(logging.WARNING, "bad_request", detail=str(error))
         return build_response(400, {"message": str(error)}, is_http)
     except Forbidden as error:
+        log_event(logging.WARNING, "forbidden", detail=str(error))
         return build_response(403, {"message": str(error)}, is_http)
     except Conflict as error:
+        log_event(logging.WARNING, "conflict", detail=str(error), status=error.current_status)
         body = {"message": str(error)}
         if error.current_status:
             body["status"] = error.current_status
         return build_response(409, body, is_http)
     except Exception as error:  # loi khong luong truoc: ghi log CloudWatch, tra 500
-        print("Error:", repr(error))
+        # ClientError -> ma loi DynamoDB (vd ProvisionedThroughputExceededException); loi khac -> ten exception
+        code = error.response["Error"]["Code"] if isinstance(error, ClientError) else type(error).__name__
+        log_event(logging.ERROR, "unhandled_error", errorType=code)
         return build_response(500, {"message": "Internal server error"}, is_http)
+    

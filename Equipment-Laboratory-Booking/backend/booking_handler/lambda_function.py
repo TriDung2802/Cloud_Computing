@@ -1,10 +1,15 @@
 
 import json
+import logging
 import os
 import boto3
 import uuid
+from botocore.exceptions import ClientError
 
 from datetime import datetime, timezone, timedelta
+
+logger = logging.getLogger("booking_handler")
+logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
 dynamodb = boto3.resource("dynamodb")
 
@@ -14,6 +19,12 @@ resources_table = dynamodb.Table(os.environ["RESOURCES_TABLE"])
 
 # Múi giờ Việt Nam UTC+7
 VIETNAM_TZ = timezone(timedelta(hours=7))
+
+
+def log_event(level, event_name, **fields):
+    """Ghi 1 dong log dang JSON (de loc bang CloudWatch Logs Insights).
+    Chi ghi ID, trang thai va ma loi; KHONG ghi body request, ly do (reason) hay thong tin dang nhap."""
+    logger.log(level, json.dumps({"event": event_name, **fields}, default=str))
 
 
 def response(status_code, body):
@@ -197,6 +208,8 @@ def lambda_handler(event, context):
             TransactItems=transaction_items
         )
 
+        log_event(logging.INFO, "booking_created", bookingId=booking_id,
+                  resourceId=resource_id, slots=len(slots))
         return response(201, {
             "message": "Booking created successfully",
             "booking": booking_item,
@@ -204,12 +217,14 @@ def lambda_handler(event, context):
         })
 
     except dynamodb.meta.client.exceptions.TransactionCanceledException:
+        log_event(logging.WARNING, "slot_conflict", resourceId=resource_id)
         return response(409, {
             "message": "This time slot is already booked"
         })
 
     except Exception as error:
-        print("Error:", str(error))
+        code = error.response["Error"]["Code"] if isinstance(error, ClientError) else type(error).__name__
+        log_event(logging.ERROR, "unhandled_error", errorType=code)
 
         return response(500, {
             "message": "Internal server error"
