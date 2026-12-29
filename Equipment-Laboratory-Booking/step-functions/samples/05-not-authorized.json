@@ -1,0 +1,5 @@
+{
+  "bookingId": "PASTE_PENDING_BOOKING_ID",
+  "action": "APPROVE",
+  "approverId": "PASTE_STUDENT_USER_ID"
+}

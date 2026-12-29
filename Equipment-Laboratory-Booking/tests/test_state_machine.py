@@ -153,9 +153,11 @@ def test_sns_failure_keeps_decision_and_fails_visibly(definition, aws, approval)
     {"bookingId": B1},                        # thieu action
     {"bookingId": B1, "action": "CANCEL"},    # action sai
     {"bookingId": 123, "action": "APPROVE"},  # bookingId khong phai chuoi
+    {"bookingId": B1, "action": "APPROVE", "approverId": 5},     # approverId khong phai chuoi
 ])
 def test_invalid_input_fails_before_lambda(definition, workflow_input):
     calls = []
+    workflow_input = {"approverId": "L01", **workflow_input}
     result = run(definition, workflow_input, {"approval_handler": lambda p: calls.append(p) or {}})
     assert result["status"] == "FAILED"
     assert result["error"] == "InvalidInput"
@@ -166,12 +168,42 @@ def test_lambda_crash_goes_to_handler_error(definition):
     def crash(_payload):
         raise RuntimeError("Lambda.Unknown")
 
-    result = run(definition, {"bookingId": B1, "action": "APPROVE"}, {"approval_handler": crash})
+    result = run(definition, {"bookingId": B1, "action": "APPROVE", "approverId": "L01"},
+                 {"approval_handler": crash})
     assert result["status"] == "FAILED"
     assert result["error"] == "HandlerError"
 
 
 def test_unexpected_status_goes_to_handler_error(definition):
-    result = run(definition, {"bookingId": B1, "action": "REJECT"},
+    result = run(definition, {"bookingId": B1, "action": "REJECT", "approverId": "L01"},
                  {"approval_handler": lambda p: {"statusCode": 500, "message": "Internal server error"}})
     assert result["error"] == "HandlerError"
+
+
+# ---------------------------------------------------------------- Phan quyen (Week 4)
+def test_missing_approver_fails_before_lambda(definition):
+    calls = []
+    result = run(definition, {"bookingId": B1, "action": "APPROVE"},
+                 {"approval_handler": lambda p: calls.append(p) or {}})
+    assert result["error"] == "InvalidInput"
+    assert calls == []
+
+
+@pytest.mark.parametrize("action", ["APPROVE", "REJECT"])
+def test_unauthorized_approver_goes_to_not_authorized(definition, aws, approval, action):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+    sns = FakeSNS()
+    result = execute(definition, approval, {"bookingId": B1, "action": action, "approverId": "S1"}, sns)
+    assert result["status"] == "FAILED"
+    assert result["error"] == "NotAuthorized"
+    assert sns.messages == []                          # khong gui email
+    assert aws.get_booking(B1)["status"] == "PENDING"  # booking khong doi
+
+
+def test_sample_inputs_are_valid_json():
+    samples = sorted((STATE_MACHINE.parent / "samples").glob("*.json"))
+    assert samples, "step-functions/samples/ is empty"
+    for path in samples:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        assert "bookingId" in data and "action" in data, path.name

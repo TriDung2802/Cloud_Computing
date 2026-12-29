@@ -4,47 +4,27 @@
   "States": {
     "ValidateInput": {
       "Type": "Choice",
-      "Comment": "Input: { bookingId, action: APPROVE | REJECT, approverId?, reason? }",
+      "Comment": "Input: { bookingId, action: APPROVE | REJECT, approverId, reason? }",
       "Choices": [
         {
           "And": [
-            {
-              "Variable": "$.bookingId",
-              "IsPresent": true
-            },
-            {
-              "Variable": "$.bookingId",
-              "IsString": true
-            },
-            {
-              "Variable": "$.action",
-              "IsPresent": true
-            },
-            {
-              "Variable": "$.action",
-              "StringEquals": "APPROVE"
-            }
+            { "Variable": "$.bookingId", "IsPresent": true },
+            { "Variable": "$.bookingId", "IsString": true },
+            { "Variable": "$.approverId", "IsPresent": true },
+            { "Variable": "$.approverId", "IsString": true },
+            { "Variable": "$.action", "IsPresent": true },
+            { "Variable": "$.action", "StringEquals": "APPROVE" }
           ],
           "Next": "ApproveBooking"
         },
         {
           "And": [
-            {
-              "Variable": "$.bookingId",
-              "IsPresent": true
-            },
-            {
-              "Variable": "$.bookingId",
-              "IsString": true
-            },
-            {
-              "Variable": "$.action",
-              "IsPresent": true
-            },
-            {
-              "Variable": "$.action",
-              "StringEquals": "REJECT"
-            }
+            { "Variable": "$.bookingId", "IsPresent": true },
+            { "Variable": "$.bookingId", "IsString": true },
+            { "Variable": "$.approverId", "IsPresent": true },
+            { "Variable": "$.approverId", "IsString": true },
+            { "Variable": "$.action", "IsPresent": true },
+            { "Variable": "$.action", "StringEquals": "REJECT" }
           ],
           "Next": "RejectBooking"
         }
@@ -100,6 +80,11 @@
           "Variable": "$.approval.statusCode",
           "NumericEquals": 400,
           "Next": "InvalidInput"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 403,
+          "Next": "NotAuthorized"
         },
         {
           "Variable": "$.approval.statusCode",
@@ -163,6 +148,11 @@
           "Variable": "$.approval.statusCode",
           "NumericEquals": 400,
           "Next": "InvalidInput"
+        },
+        {
+          "Variable": "$.approval.statusCode",
+          "NumericEquals": 403,
+          "Next": "NotAuthorized"
         },
         {
           "Variable": "$.approval.statusCode",
@@ -245,10 +235,15 @@
     "BookingRejected": {
       "Type": "Succeed"
     },
-    "InvalidInput": {
+      "InvalidInput": {
       "Type": "Fail",
       "Error": "InvalidInput",
-      "Cause": "bookingId is required and action must be APPROVE or REJECT"
+      "Cause": "bookingId and approverId are required and action must be APPROVE or REJECT"
+    },
+    "NotAuthorized": {
+      "Type": "Fail",
+      "Error": "NotAuthorized",
+      "Cause": "approverId is not an active LECTURER or ADMIN in the Users table"
     },
     "BookingNotFound": {
       "Type": "Fail",

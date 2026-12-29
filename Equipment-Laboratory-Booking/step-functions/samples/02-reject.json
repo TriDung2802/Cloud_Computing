@@ -1,0 +1,6 @@
+{
+  "bookingId": "PASTE_PENDING_BOOKING_ID",
+  "action": "REJECT",
+  "approverId": "PASTE_LECTURER_OR_ADMIN_USER_ID",
+  "reason": "Lab under maintenance"
+}

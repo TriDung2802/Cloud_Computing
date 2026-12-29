@@ -1,0 +1,5 @@
+{
+  "bookingId": "no-such-booking-id",
+  "action": "APPROVE",
+  "approverId": "PASTE_LECTURER_OR_ADMIN_USER_ID"
+}
