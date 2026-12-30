@@ -528,7 +528,23 @@ async function viewBooking(bookingId) {
                     <p>Booking này đã được xử lý.</p>
                 </div>
             `;
+        const qrSection = booking.status === "APPROVED"
+            ? `
+                <div class="booking-qr-section">
+                    <h4>Mã QR booking</h4>
 
+                    <button
+                        type="button"
+                        class="booking-qr-btn"
+                        data-booking-id="${escapeHTML(booking.bookingId)}"
+                    >
+                        Tạo mã QR
+                    </button>
+
+                    <div class="booking-qr-result"></div>
+                </div>
+            `
+            : "";
         bookingDetail.innerHTML = `
             <div class="detail-card">
                 <div class="booking-detail-header">
@@ -587,6 +603,7 @@ async function viewBooking(bookingId) {
                 </div>
 
                 ${decisionSection}
+                ${qrSection}
             </div>
         `;
 
@@ -608,11 +625,59 @@ bookingList.addEventListener("click", event => {
     viewBooking(button.dataset.bookingId);
 });
 
-// Xử lý duyệt hoặc từ chối booking.
+// Xử lý tạo mã QR và duyệt/từ chối booking.
 bookingDetail.addEventListener("click", async event => {
+    const qrButton = event.target.closest(".booking-qr-btn");
+
+    if (qrButton) {
+        const bookingId = qrButton.dataset.bookingId;
+        const qrResult = bookingDetail.querySelector(
+            ".booking-qr-result"
+        );
+
+        qrButton.disabled = true;
+        qrButton.textContent = "Đang tạo mã QR...";
+
+        try {
+            const response = await fetch(
+                `${API_BASE}/bookings/${encodeURIComponent(bookingId)}/qr`,
+                { method: "POST" }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || `HTTP ${response.status}`);
+            }
+
+            if (!data.imageBase64) {
+                throw new Error("API không trả về dữ liệu ảnh QR.");
+            }
+
+            qrResult.innerHTML = `
+                <p>Tạo mã QR thành công!</p>
+                <img
+                    src="data:image/png;base64,${data.imageBase64}"
+                    alt="QR code booking"
+                    class="booking-qr-image"
+                >
+            `;
+
+            qrButton.textContent = "Tạo lại mã QR";
+        } catch (error) {
+            qrResult.textContent = `Lỗi tạo QR: ${error.message}`;
+            qrButton.disabled = false;
+            qrButton.textContent = "Thử lại";
+        }
+
+        return;
+    }
+
     const button = event.target.closest(".booking-decision-btn");
 
     if (!button) return;
+
+    // Phần xử lý Approve/Reject cũ giữ nguyên bên dưới.
 
     const bookingId = button.dataset.bookingId;
     const action = button.dataset.action;
@@ -695,3 +760,100 @@ refreshBookingsBtn.addEventListener("click", loadBookings);
 
 // Tải booking khi mở trang.
 loadBookings();
+
+
+
+// QR Code Verification
+const verifyQrBtn = document.getElementById("verifyQrBtn");
+const qrVerifyInput = document.getElementById("qrVerifyInput");
+const qrVerifyResult = document.getElementById("qrVerifyResult");
+
+verifyQrBtn.addEventListener("click", async () => {
+    const qrContent = qrVerifyInput.value.trim();
+
+    qrVerifyResult.replaceChildren();
+
+    if (!qrContent) {
+        qrVerifyResult.textContent = "Vui lòng nhập nội dung mã QR.";
+        return;
+    }
+
+    verifyQrBtn.disabled = true;
+    verifyQrBtn.textContent = "Đang xác thực...";
+
+    try {
+        const response = await fetch(`${API_BASE}/qr/verify`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ qrContent })
+        });
+
+        const data = await response.json();
+
+        const resultBox = document.createElement("div");
+        resultBox.className = data.valid
+            ? "qr-verify-success"
+            : "qr-verify-error";
+
+        const heading = document.createElement("h4");
+        heading.textContent = data.valid
+            ? "✓ QR HỢP LỆ"
+            : "✕ QR KHÔNG HỢP LỆ";
+
+        const message = document.createElement("p");
+        message.textContent = data.message || "Không thể xác thực QR.";
+
+        resultBox.append(heading, message);
+
+        if (data.valid && data.booking) {
+            const booking = data.booking;
+
+            const details = [
+                ["Booking ID", booking.bookingId],
+                ["Sinh viên", booking.studentId],
+                ["Tài nguyên", booking.resourceId],
+                ["Loại tài nguyên", booking.resourceType],
+                ["Thời gian bắt đầu", booking.startTime],
+                ["Thời gian kết thúc", booking.endTime],
+                ["Trạng thái", booking.status]
+            ];
+
+            const detailGrid = document.createElement("div");
+            detailGrid.className = "qr-verify-details";
+
+            details.forEach(([label, value]) => {
+                const item = document.createElement("div");
+                item.className = "qr-verify-detail-item";
+
+                const title = document.createElement("span");
+                title.textContent = label;
+
+                const content = document.createElement("strong");
+                content.textContent = value || "Không có dữ liệu";
+
+                item.append(title, content);
+                detailGrid.appendChild(item);
+            });
+
+            resultBox.appendChild(detailGrid);
+        }
+
+        qrVerifyResult.appendChild(resultBox);
+
+    } catch (error) {
+        console.error("QR verification error:", error);
+
+        const errorBox = document.createElement("div");
+        errorBox.className = "qr-verify-error";
+        errorBox.textContent =
+            "Không thể kết nối đến máy chủ xác thực QR.";
+
+        qrVerifyResult.appendChild(errorBox);
+
+    } finally {
+        verifyQrBtn.disabled = false;
+        verifyQrBtn.textContent = "Xác thực QR";
+    }
+});

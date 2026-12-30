@@ -518,3 +518,128 @@ footer {
     font-size: 13px;
     margin-bottom: 12px;
 }
+/* Booking QR Code */
+.booking-qr-section {
+    margin-top: 24px;
+    padding: 20px;
+    background: #f8fafc;
+    border: 1px solid #dce3ed;
+    border-radius: 10px;
+}
+
+.booking-qr-section h4 {
+    margin-bottom: 14px;
+    color: #243047;
+}
+
+.booking-qr-btn {
+    padding: 10px 18px;
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.booking-qr-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.booking-qr-result {
+    margin-top: 16px;
+    text-align: center;
+}
+
+.booking-qr-image {
+    display: block;
+    width: 240px;
+    max-width: 100%;
+    height: auto;
+    margin: 12px auto;
+    padding: 10px;
+    background: white;
+    border: 1px solid #dce3ed;
+    border-radius: 8px;
+}
+
+.booking-qr-key {
+    font-size: 13px;
+    color: #64748b;
+    overflow-wrap: anywhere;
+}
+
+/* QR Verification */
+.qr-verify-section {
+    margin-top: 24px;
+}
+
+.qr-verify-section textarea {
+    width: 100%;
+    min-height: 110px;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-family: monospace;
+    font-size: 13px;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.qr-verify-section textarea:focus {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+#qrVerifyResult {
+    margin-top: 18px;
+}
+
+.qr-verify-success {
+    padding: 18px;
+    background: #ecfdf5;
+    border: 1px solid #86efac;
+    border-radius: 10px;
+    color: #166534;
+}
+
+.qr-verify-error {
+    padding: 18px;
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    border-radius: 10px;
+    color: #b91c1c;
+}
+
+.qr-verify-success h4,
+.qr-verify-error h4 {
+    margin: 0 0 12px;
+}
+
+.qr-verify-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.qr-verify-detail-item {
+    padding: 12px;
+    background: white;
+    border: 1px solid #dce3ed;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.qr-verify-detail-item span {
+    display: block;
+    color: #64748b;
+    font-size: 12px;
+    margin-bottom: 5px;
+}
+
+.qr-verify-detail-item strong {
+    font-size: 13px;
+    color: #1e293b;
+}

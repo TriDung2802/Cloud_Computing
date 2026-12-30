@@ -174,7 +174,33 @@
             </div>
         </section>
     </main>
+            <!-- QR Code Verification -->
+        <section class="section qr-verify-section">
+            <h3>Xác thực mã QR</h3>
+            <p class="section-description">
+                Nhập nội dung mã QR đã quét để kiểm tra tính hợp lệ
+                và trạng thái đặt lịch.
+            </p>
 
+            <div class="form-group">
+                <label for="qrVerifyInput">Nội dung mã QR</label>
+                <textarea
+                    id="qrVerifyInput"
+                    rows="4"
+                    placeholder="Dán nội dung mã QR vào đây..."
+                ></textarea>
+            </div>
+
+            <button
+                type="button"
+                id="verifyQrBtn"
+                class="btn btn-primary"
+            >
+                Xác thực QR
+            </button>
+
+            <div id="qrVerifyResult" class="message"></div>
+        </section>
     <script src="js/app.js"></script>
 </body>
 </html>
