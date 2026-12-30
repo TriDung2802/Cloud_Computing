@@ -69,7 +69,7 @@ Save screenshots in this folder:
 
 | # | Problem | Fix | Status |
 |---|---|---|---|
-| 1 | 25/12: the frontend showed "Failed to fetch" and `GET /resources` returned 500 `{"message": "Internal server error"}` from `resources_handler` (the Lambda could not read DynamoDB). Suspected cause: the Learner Lab session of the account hosting the system was not running. | Start the Learner Lab session, then re-test; if it still fails, check CloudWatch log `/aws/lambda/resources_handler` | Open |
+| 1 | 25/12: the frontend showed "Failed to fetch" and `GET /resources` returned 500 `{"message": "Internal server error"}` from `resources_handler` (the Lambda could not read DynamoDB). Suspected cause: the Learner Lab session of the account hosting the system was not running. | Start the Learner Lab session, then re-test. Re-tested 30-12 after the lab was started: `GET /resources` returned 200 with 2 resources, so the cause was the stopped lab session | Fixed (30-12) |
 
 ## 7. Compatibility Check
 

@@ -63,7 +63,7 @@ Not run yet: the Week 4 code is not deployed. The test cases to run after Dũng 
 | 1 | `booking_handler` returned 500 for a body that is not JSON or not an object (`{not json`, `[]`) | Return 400; also require `studentId` / `resourceId` to be strings | Fixed (`7176a69`) |
 | 2 | Workflow sent 403 from approval_handler to the generic `HandlerError` state | New `NotAuthorized` Fail state | Fixed (`e9b5bf3`) |
 | 3 | `print(repr(error))` wrote full DynamoDB error messages to the logs | Log only the error code (`unhandled_error`) | Fixed (`c77c9cc`) |
-| 4 | Week 3: frontend "Failed to fetch", `GET /resources` 500 | Needs the hosting Learner Lab to be running | Open (from Week 3) |
+| 4 | Week 3 / 29-12: frontend showed "Lỗi: HTTP 500", `GET /resources` returned 500 | Cause: the Learner Lab session of the hosting account was stopped. After it was started on 30-12, `GET /resources` returned 200 with 2 resources | Fixed (30-12, no code change) |
 
 ## 5. Notes for deployment (for Dũng)
 
