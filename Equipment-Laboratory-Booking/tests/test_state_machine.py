@@ -19,7 +19,6 @@ def definition():
         return json.load(f)
 
 
-# ---------------------------------------------------------------- Cau truc
 def test_definition_structure(definition):
     states = definition["States"]
     assert definition["StartAt"] in states
@@ -68,7 +67,6 @@ def test_both_branches_invoke_approval_handler(definition):
         assert state["Parameters"]["FunctionName"] == "approval_handler"
 
 
-# ---------------------------------------------------------------- Chay thu voi handler that (moto)
 class FakeSNS:
     """Ghi lai cac email ma state machine publish."""
 
@@ -110,7 +108,17 @@ def test_approve_branch_success(definition, aws, approval):
 def test_reject_branch_success(definition, aws, approval):
     aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
     sns = FakeSNS()
-    result = execute(definition, approval, {"bookingId": B1, "action": "REJECT", "reason": "Trung lich"}, sns)
+    result = execute(
+        definition,
+        approval,
+        {
+            "bookingId": B1,
+            "action": "REJECT",
+            "approverId": "L01",
+            "reason": "Trung lich",
+        },
+        sns,
+    )
     assert result["status"] == "SUCCEEDED"
     assert result["state"] == "BookingRejected"
     assert result["path"][-2:] == ["NotifyRejected", "BookingRejected"]
@@ -125,7 +133,16 @@ def test_reject_branch_success(definition, aws, approval):
 def test_already_processed_fails(definition, aws, approval):
     aws.booking(B1, B1_START, B1_END, status="APPROVED", slots=B1_SLOTS)
     sns = FakeSNS()
-    result = execute(definition, approval, {"bookingId": B1, "action": "REJECT"}, sns)
+    result = execute(
+        definition,
+        approval,
+        {
+            "bookingId": B1,
+            "action": "REJECT",
+            "approverId": "L01",
+        },
+        sns,
+    )
     assert result["status"] == "FAILED"
     assert result["error"] == "AlreadyProcessed"
     assert sns.messages == []  # khong gui email khi khong co gi thay doi
@@ -133,7 +150,16 @@ def test_already_processed_fails(definition, aws, approval):
 
 def test_not_found_fails(definition, aws, approval):
     sns = FakeSNS()
-    result = execute(definition, approval, {"bookingId": "no-such-id", "action": "APPROVE"}, sns)
+    result = execute(
+        definition,
+        approval,
+        {
+            "bookingId": "no-such-id",
+            "action": "APPROVE",
+            "approverId": "L01",
+        },
+        sns,
+    )
     assert result["status"] == "FAILED"
     assert result["error"] == "BookingNotFound"
     assert sns.messages == []
@@ -141,7 +167,16 @@ def test_not_found_fails(definition, aws, approval):
 
 def test_sns_failure_keeps_decision_and_fails_visibly(definition, aws, approval):
     aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
-    result = execute(definition, approval, {"bookingId": B1, "action": "APPROVE"}, FakeSNS(fail=True))
+    result = execute(
+        definition,
+        approval,
+        {
+            "bookingId": B1,
+            "action": "APPROVE",
+            "approverId": "L01",
+        },
+        FakeSNS(fail=True),
+    )
     assert result["status"] == "FAILED"
     assert result["error"] == "NotificationFailed"
     assert aws.get_booking(B1)["status"] == "APPROVED"  # quyet dinh van duoc luu

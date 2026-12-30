@@ -92,6 +92,44 @@ def create_tables():
         ],
         BillingMode="PAY_PER_REQUEST",
     )
+    # Tao bang Users de kiem tra quyen nguoi duyet
+    db.create_table(
+        TableName="Users",
+        KeySchema=[
+            {"AttributeName": "userId", "KeyType": "HASH"}
+        ],
+        AttributeDefinitions=[
+            {"AttributeName": "userId", "AttributeType": "S"}
+        ],
+        BillingMode="PAY_PER_REQUEST",
+    )
+
+    # Them tai khoan mau
+    users_table = boto3.resource("dynamodb").Table("Users")
+
+    users_table.put_item(Item={
+        "userId": "L01",
+        "role": "LECTURER",
+        "status": "ACTIVE",
+    })
+
+    users_table.put_item(Item={
+        "userId": "A01",
+        "role": "ADMIN",
+        "status": "ACTIVE",
+    })
+
+    users_table.put_item(Item={
+        "userId": "S1",
+        "role": "STUDENT",
+        "status": "ACTIVE",
+    })
+
+    users_table.put_item(Item={
+        "userId": "L02",
+        "role": "LECTURER",
+        "status": "INACTIVE",
+    })
     boto3.resource("dynamodb").Table("Resources").put_item(Item={
         "resourceId": RESOURCE_ID, "resourceType": "LAB", "name": "Lab 1", "status": "AVAILABLE",
     })

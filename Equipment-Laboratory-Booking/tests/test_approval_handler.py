@@ -7,12 +7,11 @@ B2 = "booking-2"
 B1_START, B1_END = "2030-01-01T01:00:00Z", "2030-01-01T03:00:00Z"
 B1_SLOTS = ["2030-01-01T01:00:00Z", "2030-01-01T02:00:00Z"]
 
-
 def call(module, payload):
+    payload = dict(payload)
+    payload.setdefault("approverId", "L01")
     return module.lambda_handler(payload, None)
 
-
-# ---------------------------------------------------------------- Booking hop le
 def test_approve_valid_booking(aws, approval):
     aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
 
@@ -131,18 +130,25 @@ def test_invalid_inputs(aws, approval):
         {"bookingId": B1, "action": "CANCEL"},                  # action sai
         {"bookingId": B1, "action": "APPROVE", "approverId": 5},
         {"bookingId": B1, "action": "REJECT", "reason": "x" * 501},
+        {"bookingId": B1, "action": "APPROVE", "approverId": ""},
+        {"bookingId": B1, "action": "APPROVE", "approverId": None},
     ]
     for payload in bad_payloads:
         assert call(approval, payload)["statusCode"] == 400, payload
 
 
-# ---------------------------------------------------------------- Goi qua API Gateway
 def test_api_gateway_format(aws, approval):
     aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
-    event = {"pathParameters": {"id": B1}, "body": json.dumps({"action": "REJECT"})}
+
+    event = {
+        "pathParameters": {"id": B1},
+        "body": json.dumps({
+            "action": "REJECT",
+            "approverId": "L01"
+        })
+    }
 
     res = approval.lambda_handler(event, None)
-
     assert res["statusCode"] == 200
     assert res["headers"]["Content-Type"] == "application/json"
     body = json.loads(res["body"])
@@ -153,3 +159,82 @@ def test_api_gateway_invalid_json(aws, approval):
     res = approval.lambda_handler({"body": "{not json"}, None)
     assert res["statusCode"] == 400
     assert "not valid JSON" in json.loads(res["body"])["message"]
+# ---------------------------------------------------------------- Kiem tra phan quyen RBAC
+
+def test_student_cannot_approve_booking(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+
+    res = call(approval, {
+        "bookingId": B1,
+        "action": "APPROVE",
+        "approverId": "S1",
+    })
+
+    assert res["statusCode"] == 403
+    assert aws.get_booking(B1)["status"] == "PENDING"
+    assert [aws.slot_owner(s) for s in B1_SLOTS] == [B1, B1]
+
+
+def test_inactive_lecturer_cannot_approve_booking(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+
+    res = call(approval, {
+        "bookingId": B1,
+        "action": "APPROVE",
+        "approverId": "L02",
+    })
+
+    assert res["statusCode"] == 403
+    assert aws.get_booking(B1)["status"] == "PENDING"
+    assert [aws.slot_owner(s) for s in B1_SLOTS] == [B1, B1]
+
+
+def test_unknown_user_cannot_approve_booking(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+
+    res = call(approval, {
+        "bookingId": B1,
+        "action": "APPROVE",
+        "approverId": "UNKNOWN001",
+    })
+
+    assert res["statusCode"] == 403
+    assert aws.get_booking(B1)["status"] == "PENDING"
+    assert [aws.slot_owner(s) for s in B1_SLOTS] == [B1, B1]
+
+def test_admin_can_approve_booking(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+
+    res = call(approval, {
+        "bookingId": B1,
+        "action": "APPROVE",
+        "approverId": "A01",
+    })
+
+    assert res["statusCode"] == 200
+    assert aws.get_booking(B1)["status"] == "APPROVED"
+
+def test_admin_can_reject_booking(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+
+    res = call(approval, {
+        "bookingId": B1,
+        "action": "REJECT",
+        "approverId": "A01",
+    })
+
+    assert res["statusCode"] == 200
+    assert aws.get_booking(B1)["status"] == "REJECTED"
+    assert [aws.slot_owner(s) for s in B1_SLOTS] == [None, None]
+
+def test_lecturer_can_approve_booking(aws, approval):
+    aws.booking(B1, B1_START, B1_END, slots=B1_SLOTS)
+
+    res = call(approval, {
+        "bookingId": B1,
+        "action": "APPROVE",
+        "approverId": "L01",
+    })
+
+    assert res["statusCode"] == 200
+    assert aws.get_booking(B1)["status"] == "APPROVED"

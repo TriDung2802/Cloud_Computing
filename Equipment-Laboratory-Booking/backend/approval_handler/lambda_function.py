@@ -5,9 +5,11 @@ Input (goi truc tiep tu Step Functions hoac Lambda test event):
     {
       "bookingId": "<uuid>",
       "action": "APPROVE" | "REJECT",
-      "approverId": "L01",          # tuy chon
+      "approverId": "L01",          # bat buoc, tai khoan LECTURER/ADMIN ACTIVE
       "reason": "Lab bao tri"       # tuy chon, toi da 500 ky tu
     }
+
+Bien moi truong: BOOKINGS_TABLE, BOOKING_SLOTS_TABLE, USERS_TABLE
 
 Input qua API Gateway (Lambda proxy): cac truong tren nam trong event["body"] (chuoi JSON);
 bookingId cung co the nam o event["pathParameters"]["id"].
@@ -32,7 +34,10 @@ from botocore.exceptions import ClientError
 dynamodb = boto3.resource("dynamodb")
 BOOKINGS_TABLE = os.environ["BOOKINGS_TABLE"]
 BOOKING_SLOTS_TABLE = os.environ["BOOKING_SLOTS_TABLE"]
+USERS_TABLE = os.environ.get("USERS_TABLE", "Users")
 booking_table = dynamodb.Table(BOOKINGS_TABLE)
+users_table = dynamodb.Table(USERS_TABLE)
+APPROVER_ROLES = {"LECTURER", "ADMIN"}
 
 # action gui len -> trang thai moi cua booking
 ACTION_TO_STATUS = {"APPROVE": "APPROVED", "REJECT": "REJECTED"}
@@ -44,6 +49,8 @@ MAX_REASON_LENGTH = 500
 class BadRequest(Exception):
     """Input sai -> 400."""
 
+class Forbidden(Exception):
+    """Nguoi duyet khong ton tai, bi khoa hoac khong co quyen."""
 
 class Conflict(Exception):
     """Booking da duoc xu ly / slot thuoc booking khac -> 409."""
@@ -53,9 +60,26 @@ class Conflict(Exception):
         self.current_status = current_status
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
+def check_approver(approver_id):
+    """Chi LECTURER va ADMIN co tai khoan ACTIVE moi duoc phep duyet."""
+    result = users_table.get_item(
+        Key={"userId": approver_id}
+    )
+    user = result.get("Item")
+
+    if not user:
+        raise Forbidden("Approver not found")
+
+    # Không mặc định ACTIVE nếu thiếu thuộc tính status
+    if user.get("status") != "ACTIVE":
+        raise Forbidden("Approver account is not active")
+
+    if user.get("role") not in APPROVER_ROLES:
+        raise Forbidden("Only LECTURER or ADMIN can approve or reject bookings")
+
+    return user
+
 def to_jsonable(value):
     """Doi Decimal (kieu so cua DynamoDB) sang int/float de json.dumps duoc."""
     if isinstance(value, list):
@@ -121,8 +145,8 @@ def validate_payload(payload):
         raise BadRequest("action must be APPROVE or REJECT")
 
     approver_id = payload.get("approverId")
-    if approver_id is not None and (not isinstance(approver_id, str) or not approver_id.strip()):
-        raise BadRequest("approverId must be a non-empty string")
+    if not isinstance(approver_id, str) or not approver_id.strip():
+        raise BadRequest("approverId is required")
 
     reason = payload.get("reason")
     if reason is not None:
@@ -177,9 +201,7 @@ def get_current_status(booking_id):
     return item.get("status") if item else None
 
 
-# ---------------------------------------------------------------------------
 # Nghiep vu
-# ---------------------------------------------------------------------------
 def approve_booking(booking_id, decided_at, approver_id, reason):
     update = decision_update("APPROVED", decided_at, approver_id, reason)
     try:
@@ -244,15 +266,15 @@ def reject_booking(booking, decided_at, approver_id, reason):
         rejected["decisionReason"] = reason
     return rejected, slots
 
-
-# ---------------------------------------------------------------------------
 # Handler
-# ---------------------------------------------------------------------------
 def lambda_handler(event, context):
     is_http = isinstance(event, dict) and "body" in event
     try:
         payload, is_http = parse_event(event)
         booking_id, action, approver_id, reason = validate_payload(payload)
+
+        # Kiem tra quyen truoc khi doc booking
+        check_approver(approver_id)
 
         booking = booking_table.get_item(
             Key={"bookingId": booking_id}, ConsistentRead=True
@@ -286,6 +308,8 @@ def lambda_handler(event, context):
 
     except BadRequest as error:
         return build_response(400, {"message": str(error)}, is_http)
+    except Forbidden as error:
+        return build_response(403, {"message": str(error)}, is_http)
     except Conflict as error:
         body = {"message": str(error)}
         if error.current_status:
