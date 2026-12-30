@@ -13,7 +13,112 @@ const durationSelect = document.getElementById("duration");
 const endTimeDisplay = document.getElementById("endTimeDisplay");
 
 let resources = [];
+const currentUserSelect = document.getElementById("currentUserSelect");
+const currentRoleBadge = document.getElementById("currentRoleBadge");
+const currentRoleDisplay = document.getElementById("currentRoleDisplay");
+const accountMessage = document.getElementById("accountMessage");
+const bookingFormSection = document.querySelector(".booking-section");
+const studentIdInput = document.getElementById("studentId");
+const submitBookingButton = document.getElementById("submitBooking");
+const DEMO_USERS = {
+    STUDENT001: {
+        userId: "STUDENT001",
+        role: "STUDENT",
+        studentId: "24110083",
+        label: "Sinh viên"
+    },
+    LECTURER001: {
+        userId: "LECTURER001",
+        role: "LECTURER",
+        label: "Giảng viên"
+    },
+    ADMIN001: {
+        userId: "ADMIN001",
+        role: "ADMIN",
+        label: "Quản trị viên"
+    }
+};
 
+let currentUser = null;
+
+function getCurrentUser() {
+    return currentUser;
+}
+
+function isStaff() {
+    return currentUser &&
+        ["LECTURER", "ADMIN"].includes(currentUser.role);
+}
+
+
+function updateAccountDisplay() {
+    if (!currentUser) {
+        currentRoleBadge.textContent = "Chưa đăng nhập";
+        currentRoleDisplay.value = "Chưa chọn tài khoản";
+
+        showMessage(
+            accountMessage,
+            "Vui lòng chọn tài khoản để sử dụng hệ thống.",
+            "info"
+        );
+    } else {
+        currentRoleBadge.textContent = currentUser.role;
+        currentRoleDisplay.value = currentUser.label;
+
+        showMessage(
+            accountMessage,
+            `Đang sử dụng ${currentUser.userId} với vai trò ${currentUser.role}.`,
+            "success"
+        );
+    }
+
+    // Phân quyền chức năng đặt lịch
+    if (bookingFormSection) {
+        bookingFormSection.style.display =
+            currentUser?.role === "STUDENT" ? "" : "none";
+    }
+
+    // Sinh viên chỉ được sử dụng mã sinh viên của tài khoản
+    if (studentIdInput) {
+        studentIdInput.readOnly = true;
+        studentIdInput.value =
+            currentUser?.role === "STUDENT"
+                ? currentUser.studentId
+                : "";
+    }
+
+    // Phân quyền tạo và xác thực QR
+    const qrVerifySection = document.getElementById("qrVerifySection");
+
+    if (qrVerifySection) {
+        qrVerifySection.style.display = isStaff() ? "" : "none";
+    }
+}
+
+// Khi người dùng chọn tài khoản
+currentUserSelect.addEventListener("change", async () => {
+    const selectedUserId = currentUserSelect.value;
+
+    currentUser = DEMO_USERS[selectedUserId] || null;
+
+    updateAccountDisplay();
+
+    // Xóa thông tin chi tiết đang xem
+    const bookingDetail = document.getElementById("bookingDetail");
+    if (bookingDetail) {
+        bookingDetail.innerHTML = "";
+    }
+
+    // Tải lại danh sách booking theo quyền tài khoản
+    if (currentUser) {
+        await loadBookings();
+    } else {
+        const bookingList = document.getElementById("bookingList");
+        if (bookingList) {
+            bookingList.innerHTML = "";
+        }
+    }
+});
 function showMessage(element, message, type) {
     element.textContent = message;
     element.className = `message ${type}`;
@@ -218,11 +323,23 @@ async function viewResource(encodedId) {
     }
 }
 
+
 bookingForm.addEventListener("submit", async event => {
     event.preventDefault();
     bookingMessage.textContent = "";
 
-    const studentId = document.getElementById("studentId").value.trim();
+    // Chỉ tài khoản STUDENT được tạo booking
+    if (!currentUser || currentUser.role !== "STUDENT") {
+        showMessage(
+            bookingMessage,
+            "Vui lòng đăng nhập bằng tài khoản sinh viên để đặt lịch.",
+            "error"
+        );
+        return;
+    }
+
+    // Lấy studentId từ tài khoản đang chọn, không tin dữ liệu nhập từ giao diện
+    const studentId = currentUser.studentId;
     const resourceId = document.getElementById("resourceId").value;
     const resourceType = document.getElementById("resourceType").value;
     const startDateValue = startDateInput.value.trim();
@@ -317,7 +434,14 @@ bookingForm.addEventListener("submit", async event => {
         document.getElementById("resourceId").value = "";
         document.getElementById("resourceType").value = "";
 
+        // Giữ studentId theo tài khoản hiện tại sau khi reset
+        if (studentIdInput) {
+            studentIdInput.value = currentUser.studentId;
+        }
+
         updateBookingTimeOptions();
+
+        await loadBookings();
 
     } catch (error) {
         showMessage(
@@ -332,6 +456,7 @@ bookingForm.addEventListener("submit", async event => {
         submitButton.textContent = "Gửi yêu cầu đặt lịch";
     }
 });
+
 
 refreshBtn.addEventListener("click", loadResources);
 
@@ -382,16 +507,29 @@ function formatBookingDate(value) {
 }
 
 // Tải danh sách booking và lọc theo trạng thái.
+
 async function loadBookings() {
+    if (!currentUser) {
+        bookingList.innerHTML =
+            '<p class="empty-state">Vui lòng chọn tài khoản để xem booking.</p>';
+        bookingManagementMessage.textContent = "";
+        return;
+    }
+
     bookingList.innerHTML =
         '<p class="loading">Đang tải danh sách yêu cầu...</p>';
 
     bookingManagementMessage.textContent = "";
 
+    const params = new URLSearchParams();
+    params.set("userId", currentUser.userId);
+
     const status = bookingStatusFilter.value;
-    const query = status
-        ? `?status=${encodeURIComponent(status)}`
-        : "";
+    if (status) {
+        params.set("status", status);
+    }
+
+    const query = `?${params.toString()}`;
 
     try {
         const response = await fetch(`${API_BASE}/bookings${query}`);
@@ -458,14 +596,26 @@ async function loadBookings() {
 
 // Tải chi tiết một booking.
 
-
 async function viewBooking(bookingId) {
+    if (!currentUser) {
+        showMessage(
+            bookingManagementMessage,
+            "Vui lòng chọn tài khoản trước.",
+            "error"
+        );
+        return;
+    }
+
+    bookingDetail.innerHTML =
+        '<p class="loading">Đang tải chi tiết booking...</p>';
+
     try {
-        bookingDetail.innerHTML =
-            '<p class="loading">Đang tải chi tiết booking...</p>';
+        const params = new URLSearchParams({
+            userId: currentUser.userId
+        });
 
         const response = await fetch(
-            `${API_BASE}/bookings/${encodeURIComponent(bookingId)}`
+            `${API_BASE}/bookings/${encodeURIComponent(bookingId)}?${params}`
         );
 
         const data = await response.json();
@@ -476,142 +626,97 @@ async function viewBooking(bookingId) {
 
         const booking = data.booking || data;
 
-        const statusClass = getStatusClass(booking.status);
-        const statusLabel = getStatusLabel(booking.status);
+        if (!booking || !booking.bookingId) {
+            throw new Error("Dữ liệu booking không hợp lệ.");
+        }
 
-        const decisionSection = booking.status === "PENDING"
-            ? `
-                <div class="booking-decision">
-                    <h4>Xử lý yêu cầu</h4>
-                    <p class="decision-description">
-                        Nhập mã người duyệt và lựa chọn xử lý yêu cầu đặt lịch.
-                    </p>
-
-                    <label for="approverId">Mã người duyệt</label>
-                    <input
-                        type="text"
-                        id="approverId"
-                        placeholder="Ví dụ: LECTURER001"
-                        required
-                    >
-
-                    <label for="decisionReason">Lý do</label>
-                    <textarea
-                        id="decisionReason"
-                        maxlength="500"
-                        placeholder="Nhập lý do nếu cần..."
-                    ></textarea>
-
-                    <div class="decision-actions">
+        const decisionSection =
+            booking.status === "PENDING" && isStaff()
+                ? `
+                    <div class="booking-decision">
+                        <h4>Xử lý yêu cầu</h4>
+                        <p>Người xử lý: ${escapeHTML(currentUser.userId)}
+                           (${escapeHTML(currentUser.role)})</p>
+                        <textarea
+                            id="decisionReason"
+                            placeholder="Lý do duyệt hoặc từ chối (nếu có)"
+                        ></textarea>
                         <button
                             type="button"
-                            class="booking-decision-btn"
-                            data-action="APPROVE"
+                            class="btn btn-success booking-decision-btn"
                             data-booking-id="${escapeHTML(booking.bookingId)}"
-                        >
-                            Approve
+                            data-action="APPROVE">
+                            Duyệt
                         </button>
-
                         <button
                             type="button"
-                            class="booking-decision-btn"
-                            data-action="REJECT"
+                            class="btn btn-danger booking-decision-btn"
                             data-booking-id="${escapeHTML(booking.bookingId)}"
-                        >
-                            Reject
+                            data-action="REJECT">
+                            Từ chối
                         </button>
                     </div>
-                </div>
-            `
-            : `
-                <div class="booking-processed">
-                    <p>Booking này đã được xử lý.</p>
-                </div>
-            `;
-        const qrSection = booking.status === "APPROVED"
-            ? `
-                <div class="booking-qr-section">
-                    <h4>Mã QR booking</h4>
+                `
+                : "";
 
-                    <button
-                        type="button"
-                        class="booking-qr-btn"
-                        data-booking-id="${escapeHTML(booking.bookingId)}"
-                    >
-                        Tạo mã QR
-                    </button>
+        const qrSection =
+            booking.status === "APPROVED"
+                ? `
+                    <div class="booking-qr-section">
+                        ${isStaff() ? `
+                            <button
+                                type="button"
+                                class="btn btn-primary booking-qr-btn"
+                                data-booking-id="${escapeHTML(booking.bookingId)}">
+                                Tạo mã QR
+                            </button>
+                        ` : ""}
 
-                    <div class="booking-qr-result"></div>
-                </div>
-            `
-            : "";
+                        <button
+                            type="button"
+                            class="btn btn-secondary booking-qr-view-btn"
+                            data-booking-id="${escapeHTML(booking.bookingId)}">
+                            Xem mã QR
+                        </button>
+
+                        <div class="booking-qr-result"></div>
+                    </div>
+                `
+                : "";
+
         bookingDetail.innerHTML = `
             <div class="detail-card">
-                <div class="booking-detail-header">
-                    <div>
-                        <h4>Thông tin booking</h4>
-                        <p class="booking-detail-id">
-                            ${escapeHTML(booking.bookingId)}
-                        </p>
-                    </div>
-
-                    <span class="status-badge ${statusClass}">
-                        ${escapeHTML(statusLabel)}
-                    </span>
-                </div>
-
-                <div class="booking-detail-group">
-                    <h5>Thông tin người đặt</h5>
-
-                    <p>
-                        <strong>Mã sinh viên:</strong>
-                        ${escapeHTML(booking.studentId)}
-                    </p>
-
-                    <p>
-                        <strong>Ngày tạo:</strong>
-                        ${escapeHTML(formatBookingDate(booking.createdAt))}
-                    </p>
-                </div>
-
-                <div class="booking-detail-group">
-                    <h5>Thông tin tài nguyên</h5>
-
-                    <p>
-                        <strong>Mã tài nguyên:</strong>
-                        ${escapeHTML(booking.resourceId)}
-                    </p>
-
-                    <p>
-                        <strong>Loại tài nguyên:</strong>
-                        ${escapeHTML(booking.resourceType)}
-                    </p>
-                </div>
-
-                <div class="booking-detail-group">
-                    <h5>Thời gian sử dụng</h5>
-
-                    <p>
-                        <strong>Bắt đầu:</strong>
-                        ${escapeHTML(formatBookingDate(booking.startTime))}
-                    </p>
-
-                    <p>
-                        <strong>Kết thúc:</strong>
-                        ${escapeHTML(formatBookingDate(booking.endTime))}
-                    </p>
-                </div>
-
+                <h3>Chi tiết yêu cầu đặt lịch</h3>
+                <p><strong>Mã booking:</strong>
+                    ${escapeHTML(booking.bookingId)}</p>
+                <p><strong>Mã sinh viên:</strong>
+                    ${escapeHTML(booking.studentId)}</p>
+                <p><strong>Tài nguyên:</strong>
+                    ${escapeHTML(booking.resourceId)}</p>
+                <p><strong>Loại tài nguyên:</strong>
+                    ${escapeHTML(booking.resourceType)}</p>
+                <p><strong>Bắt đầu:</strong>
+                    ${escapeHTML(formatBookingDate(booking.startTime))}</p>
+                <p><strong>Kết thúc:</strong>
+                    ${escapeHTML(formatBookingDate(booking.endTime))}</p>
+                <p><strong>Trạng thái:</strong>
+                    ${escapeHTML(getStatusLabel(booking.status))}</p>
+                ${booking.reason ? `
+                    <p><strong>Lý do:</strong>
+                        ${escapeHTML(booking.reason)}</p>
+                ` : ""}
                 ${decisionSection}
                 ${qrSection}
             </div>
         `;
 
     } catch (error) {
-        bookingDetail.innerHTML =
-            '<p class="empty-state">Không thể tải chi tiết booking.</p>';
-
-        console.error("Booking detail error:", error);
+        bookingDetail.innerHTML = `
+            <p class="empty-state">
+                Không thể tải chi tiết booking: ${escapeHTML(error.message)}
+            </p>
+        `;
+        console.error("View booking error:", error);
     }
 }
 
@@ -627,9 +732,79 @@ bookingList.addEventListener("click", event => {
 
 // Xử lý tạo mã QR và duyệt/từ chối booking.
 bookingDetail.addEventListener("click", async event => {
+        // Xử lý xem mã QR đã tồn tại.
+    const viewQrButton = event.target.closest(".booking-qr-view-btn");
+
+    if (viewQrButton) {
+        if (!currentUser) {
+            alert("Vui lòng chọn tài khoản.");
+            return;
+        }
+
+        const bookingId = viewQrButton.dataset.bookingId;
+        const qrResult = bookingDetail.querySelector(
+            ".booking-qr-result"
+        );
+
+        viewQrButton.disabled = true;
+        viewQrButton.textContent = "Đang tải mã QR...";
+
+        try {
+            const response = await fetch(
+                `${API_BASE}/bookings/${encodeURIComponent(bookingId)}/qr?userId=${encodeURIComponent(currentUser.userId)}`,
+                { method: "GET" }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || `HTTP ${response.status}`);
+            }
+
+            if (!data.imageBase64) {
+                throw new Error("API không trả về ảnh QR.");
+            }
+
+            const imageUrl = `data:image/png;base64,${data.imageBase64}`;
+
+            qrResult.innerHTML = `
+                <p>Lấy mã QR thành công!</p>
+                <img
+                    src="${imageUrl}"
+                    alt="QR code booking"
+                    class="booking-qr-image"
+                >
+                <p>
+                    <a
+                        href="${imageUrl}"
+                        download="booking-${escapeHTML(bookingId)}-QR.png">
+                        Tải mã QR xuống
+                    </a>
+                </p>
+            `;
+
+        } catch (error) {
+            qrResult.innerHTML = `
+                <p class="error-message">
+                    ${escapeHTML(error.message)}
+                </p>
+            `;
+            console.error("Get QR error:", error);
+
+        } finally {
+            viewQrButton.disabled = false;
+            viewQrButton.textContent = "Xem mã QR";
+        }
+
+        return;
+    }
     const qrButton = event.target.closest(".booking-qr-btn");
 
     if (qrButton) {
+        if (!currentUser || !isStaff()) {
+            alert("Chỉ giảng viên và quản trị viên được tạo mã QR.");
+            return;
+        }
         const bookingId = qrButton.dataset.bookingId;
         const qrResult = bookingDetail.querySelector(
             ".booking-qr-result"
@@ -641,7 +816,15 @@ bookingDetail.addEventListener("click", async event => {
         try {
             const response = await fetch(
                 `${API_BASE}/bookings/${encodeURIComponent(bookingId)}/qr`,
-                { method: "POST" }
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        userId: currentUser.userId
+                    })
+                }
             );
 
             const data = await response.json();
@@ -682,16 +865,15 @@ bookingDetail.addEventListener("click", async event => {
     const bookingId = button.dataset.bookingId;
     const action = button.dataset.action;
 
-    const approverId = document
-        .getElementById("approverId").value.trim();
+    if (!currentUser || !isStaff()) {
+        alert("Bạn không có quyền xử lý booking.");
+        return;
+    }
+
+    const approverId = currentUser.userId;
 
     const reason = document
         .getElementById("decisionReason").value.trim();
-
-    if (!approverId) {
-        alert("Vui lòng nhập mã người duyệt.");
-        return;
-    }
 
     if (!confirm(
         action === "APPROVE"
@@ -758,10 +940,32 @@ bookingStatusFilter.addEventListener("change", () => {
 // Làm mới danh sách.
 refreshBookingsBtn.addEventListener("click", loadBookings);
 
-// Tải booking khi mở trang.
-loadBookings();
+// Chỉ tải booking sau khi người dùng chọn tài khoản.
+if (currentUser) {
+    loadBookings();
+} else {
+    bookingList.innerHTML =
+        '<p class="empty-state">Vui lòng chọn tài khoản để xem booking.</p>';
+}
+function formatVietnamTime(utcTime) {
+    if (!utcTime) return "Không có dữ liệu";
 
+    const date = new Date(utcTime);
 
+    if (Number.isNaN(date.getTime())) {
+        return utcTime;
+    }
+
+    return new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+    }).format(date) + " (GMT+7)";
+}
 
 // QR Code Verification
 const verifyQrBtn = document.getElementById("verifyQrBtn");

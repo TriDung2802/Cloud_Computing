@@ -1,13 +1,19 @@
-import json
+﻿import json
 import os
 import uuid
-import boto3
 
+import boto3
 from botocore.exceptions import ClientError
 
 sfn = boto3.client("stepfunctions")
+dynamodb = boto3.resource("dynamodb")
 
 STATE_MACHINE_ARN = os.environ["STATE_MACHINE_ARN"]
+USERS_TABLE = os.environ.get("USERS_TABLE", "Users")
+users_table = dynamodb.Table(USERS_TABLE)
+
+APPROVER_ROLES = {"LECTURER", "ADMIN"}
+MAX_REASON_LENGTH = 500
 
 
 def response(status_code, body):
@@ -17,10 +23,26 @@ def response(status_code, body):
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "POST,OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type"
+            "Access-Control-Allow-Headers": "Content-Type,Authorization"
         },
         "body": json.dumps(body, ensure_ascii=False, default=str)
     }
+
+
+def check_approver(approver_id):
+    result = users_table.get_item(Key={"userId": approver_id})
+    user = result.get("Item")
+
+    if not user:
+        return False, "Approver not found"
+
+    if user.get("status") != "ACTIVE":
+        return False, "Approver account is not active"
+
+    if user.get("role") not in APPROVER_ROLES:
+        return False, "Only LECTURER or ADMIN can approve or reject bookings"
+
+    return True, None
 
 
 def lambda_handler(event, context):
@@ -36,46 +58,47 @@ def lambda_handler(event, context):
         path_params = event.get("pathParameters") or {}
         booking_id = path_params.get("id")
 
-        if not booking_id:
-            return response(400, {
-                "message": "Booking ID is required"
-            })
+        if not isinstance(booking_id, str) or not booking_id.strip():
+            return response(400, {"message": "Booking ID is required"})
+
+        raw_body = event.get("body") or "{}"
 
         try:
-            body = event.get("body") or "{}"
+            body = json.loads(raw_body) if isinstance(raw_body, str) else raw_body
+        except json.JSONDecodeError:
+            return response(400, {"message": "Invalid JSON request body"})
 
-            if isinstance(body, str):
-                body = json.loads(body)
+        if not isinstance(body, dict):
+            return response(400, {"message": "Request body must be a JSON object"})
 
-            if not isinstance(body, dict):
-                raise ValueError("Request body must be a JSON object")
+        action = body.get("action")
+        approver_id = body.get("approverId")
+        reason = body.get("reason", "")
 
-        except (json.JSONDecodeError, ValueError):
-            return response(400, {
-                "message": "Invalid JSON request body"
-            })
+        if not isinstance(action, str) or action.strip().upper() not in {"APPROVE", "REJECT"}:
+            return response(400, {"message": "Action must be APPROVE or REJECT"})
 
-        action = body.get("action", "")
-        approver_id = body.get("approverId", "").strip()
-        reason = body.get("reason", "").strip()
+        if not isinstance(approver_id, str) or not approver_id.strip():
+            return response(400, {"message": "Approver ID is required"})
 
-        if action not in {"APPROVE", "REJECT"}:
-            return response(400, {
-                "message": "Action must be APPROVE or REJECT"
-            })
+        if not isinstance(reason, str):
+            return response(400, {"message": "Reason must be a string"})
 
-        if not approver_id:
-            return response(400, {
-                "message": "Approver ID is required"
-            })
+        action = action.strip().upper()
+        approver_id = approver_id.strip()
+        reason = reason.strip()
 
-        if len(reason) > 500:
-            return response(400, {
-                "message": "Reason must not exceed 500 characters"
-            })
+        if len(reason) > MAX_REASON_LENGTH:
+            return response(400, {"message": "Reason must not exceed 500 characters"})
+
+        # Check role before starting Step Functions
+        allowed, error_message = check_approver(approver_id)
+
+        if not allowed:
+            return response(403, {"message": error_message})
 
         execution_input = {
-            "bookingId": booking_id,
+            "bookingId": booking_id.strip(),
             "action": action,
             "approverId": approver_id,
             "reason": reason
@@ -96,15 +119,9 @@ def lambda_handler(event, context):
         })
 
     except ClientError as error:
-        print("Step Functions error:", error.response.get("Error", {}))
-
-        return response(500, {
-            "message": "Unable to start approval workflow"
-        })
+        print("AWS service error:", error.response.get("Error", {}))
+        return response(500, {"message": "Unable to process approval request"})
 
     except Exception as error:
-        print("Unexpected error:", str(error))
-
-        return response(500, {
-            "message": "Internal server error"
-        })
+        print("Unexpected error:", repr(error))
+        return response(500, {"message": "Internal server error"})
